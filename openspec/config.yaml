@@ -1,0 +1,31 @@
+schema: spec-driven
+
+context: |
+  Production path is Rust only: the `code-intel` CLI in crates/code-intel-cli. Designs must not add PowerShell or route new behaviour through legacy/*.ps1, which are retired compatibility surfaces.
+  Decision records in docs/decisions (DR-NNNN) are the authority for live semantics; a proposal that contradicts an active DR must first open an issue challenging it. ADRs in docs/adr stay where they are; OpenSpec carries forward change proposals only.
+  GitHub Issues is the delivery SSOT (DR-0007); every change links its claimed issue (DR-0004).
+  Verification: CI runs the cargo suite (fmt, check, test -p code-intel, release build, install-smoke) on Windows, macOS, and Linux; locally run focused tests only on a non-isolated host (DR-0013) and `code-intel lint hardcoded-paths`.
+  Install-class fixes must add their reproduction to the install-smoke gate in the same change (DR-0001).
+  Editing a file pinned by orchestration/**/*.json requires a single literal-string digest re-sync after all other edits.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

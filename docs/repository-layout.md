@@ -5,6 +5,9 @@ This repository is converging toward a smaller public surface.
 ## Repository Root
 
 - `README.md`, `CHANGELOG.md`, `CONTEXT.md`: operator-facing docs.
+- `AGENTS.md`, `CLAUDE.md` (imports `AGENTS.md`), `docs/agents/`, `.github/ISSUE_TEMPLATE/`,
+  `.github/pull_request_template.md`: agent conventions and forge templates.
+- `openspec/`: forward change proposals (`config.yaml`, `specs/`, `changes/`).
 - `Cargo.toml`, `Cargo.lock`, `crates/code-intel-cli`: primary compiled CLI and execution kernel.
 
 No PowerShell entry point lives at the repository root. Every `.ps1` surface is

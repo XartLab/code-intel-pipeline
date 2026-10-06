@@ -2,6 +2,10 @@
 //!
 //! The PowerShell file stays on disk: internalization records pin it as the
 //! local boundary-test digest. These tests are the CI-facing lock.
+//!
+//! The triage-label checks diverge from the PowerShell file on purpose: they
+//! assert the canonical label names, while the pinned (and never executed)
+//! `.ps1` still names the retired aliases.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,18 +63,23 @@ const CHECKS: &[(&str, &str, &str)] = &[
     ),
     (
         "docs/agents/triage-labels.md",
-        "needs-evaluation",
-        "Triage labels must include needs-evaluation.",
+        "needs-triage",
+        "Triage labels must include needs-triage.",
     ),
     (
         "docs/agents/triage-labels.md",
-        "needs-reporter-response",
-        "Triage labels must include needs-reporter-response.",
+        "needs-info",
+        "Triage labels must include needs-info.",
     ),
     (
         "docs/agents/triage-labels.md",
-        "ready-for-afk-agent",
-        "Triage labels must include ready-for-afk-agent.",
+        "ready-for-agent",
+        "Triage labels must include ready-for-agent.",
+    ),
+    (
+        "docs/agents/triage-labels.md",
+        "not treat a label as proof of scanner evidence",
+        "Triage labels must keep the label-is-not-evidence rule.",
     ),
     (
         "docs/agents/triage-labels.md",
