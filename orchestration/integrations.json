@@ -107,14 +107,14 @@
           "id": "doctor.envelope.compat",
           "version": "1.0.0",
           "toolchainDigests": [
-            "0c5eb87c9ffdfa471e758753fd08cb16b950c8e67799e17ab2bcb501787b49d3",
-            "64330a43c2e4c19ea7ceac6b491d1123964a4149bcdc6e50934462005c61f13b",
+            "6443891be72aff7600e0046c302fa78d3dabd4d2a1594cc83b2f2aaa2c81bd84",
+            "9622b737a8b91583ec09501dcd9423a5a3d459caa10c44a2e71e5c01b2f8de34",
             "5a3b6821b02bf5522443c8b02fb3a8fff04792d44f9a40e329ef4dc30029fbb2",
             "ea4783645953e151eb618f9b338dd3e86ae0ae0741b36896bd76b4a58d38df87",
             "a582f3d519c30870768c858db9c1b8a09ba5d83a8f8faba2e843a69efabfa438",
-            "282175fa4f8fdeede65e13077583d81e8c54dc637ff50680ca13b27e93923ef8",
+            "2c4c784d3ff1fa646bac982794f67a1c4a442e1f83cf74e2074d5e500878348e",
             "664e82bb51bc9f1361539afafd139249601cb272c1c30b146c2d2bd0f7171faf",
-            "30d139b104834bc1313ee30202f11283f696fc20fa25549f21c1e37dbc8b650a"
+            "2113d71fa32cc6f181c30ded39c1cc5aa66684cb72d6d9c7c4c515dfbfe0dec0"
           ]
         },
         "determinism": "external_nondeterministic",
@@ -136,11 +136,12 @@
         ]
       },
       "artifactContract": [
+        "orchestration/schemas/code-intel-doctor-observation.v2.schema.json",
         "orchestration/schemas/code-intel-doctor-observation.v1.schema.json",
         "doctor-observation.json",
         "doctor_json"
       ],
-      "extensionPoint": "The probe is native Rust (doctor_bootstrap.rs) and stays an observation-only bootstrap. Authoritative doctor execution uses the A01 envelope and never promotes readiness into conformance or admissibility."
+      "extensionPoint": "The in-process Rust bootstrap observes built-in Sentrux readiness. A01 publishes a snapshot-bound observation without granting provider admissibility."
     },
     {
       "id": "runtime.code-intel",
@@ -630,7 +631,7 @@
           "toolchainDigests": [
             "3ba256f4ca0bf62aca08f688f7ecf31800dd10e68371054e2f1605eff197ea81",
             "664e82bb51bc9f1361539afafd139249601cb272c1c30b146c2d2bd0f7171faf",
-            "d80f22ebe73d314fdd2d7b5a484e04d6eedd7b67284e974728366aad99fbcf31",
+            "a733f20ed8dbfebac7cc4ee26f7c972afb8954a2bb0c40464197239cd1975c5c",
             "363155d6dd2a53204250f9dc7d34300aeebd8956a3a5b3e6daf2a61814e5b9b8",
             "e3072b6b01a4f692c2ac75c7c4995747f9a0fd1ce4f32e1ab1599f348661f570",
             "40c532ed3aa52144bdc8bb4422e04b23c54196d352ac9cb0f3e93a5a059af120"

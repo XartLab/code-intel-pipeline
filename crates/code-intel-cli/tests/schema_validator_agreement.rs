@@ -87,6 +87,72 @@ fn assert_envelope_rejections(
 }
 
 #[test]
+fn doctor_schema_and_artifact_ref_enforce_version_and_snapshot_pairs() {
+    let root = common::TempDir::new("doctor-versions");
+    let snapshot = "a".repeat(64);
+    let policy = json!({"platform": "auto", "requireRepowise": false});
+    let policy_digest = capability::sha256_hex(&serde_json::to_vec(&policy).unwrap());
+    for (version, other_version) in [("v1", "v2"), ("v2", "v1")] {
+        let schema = format!("code-intel-doctor-observation.{version}");
+        let schema_doc: Value = serde_json::from_slice(
+            &fs::read(schemas_dir().join(format!("{schema}.schema.json"))).unwrap(),
+        )
+        .unwrap();
+        let validator = jsonschema::validator_for(&schema_doc).unwrap();
+        let validate = payload_validator(&schema, "doctor.observation");
+        let payload = json!({
+            "schema": schema,
+            "snapshotIdentity": snapshot,
+            "environmentPolicy": {"policy": policy, "sha256": policy_digest},
+            "bootstrap": {"schema": format!("code-intel-doctor-bootstrap-observation.{version}"), "authority": "observation_only", "ready": true},
+            "repository": {"presence": "present", "readiness": "ready", "conformance": "not_evaluated", "admissibility": "not_evaluated"},
+            "tools": [],
+            "providers": [],
+            "manifest": {"reconciled": true, "findingCount": 0},
+            "diagnostics": {"bootstrapReady": true, "manifestReady": true},
+            "engineeringFacts": []
+        });
+        assert_accepted_by_both(validate, &validator, &payload);
+        let mut wrong_nested = payload.clone();
+        wrong_nested["bootstrap"]["schema"] = json!(format!(
+            "code-intel-doctor-bootstrap-observation.{other_version}"
+        ));
+        assert_rejected_by_both(validate, &validator, &wrong_nested);
+        let mut wrong_snapshot = payload.clone();
+        wrong_snapshot["snapshotIdentity"] = json!("b".repeat(64));
+        let other_schema = format!("code-intel-doctor-observation.{other_version}");
+        for (reference_schema, data, expected_error) in [
+            (&schema, &payload, None),
+            (&other_schema, &payload, Some("doctor observation")),
+            (&schema, &wrong_nested, Some("doctor observation")),
+            (&schema, &wrong_snapshot, Some("snapshot differs")),
+        ] {
+            let bytes = serde_json::to_vec(data).unwrap();
+            fs::write(root.path().join("doctor.json"), &bytes).unwrap();
+            let reference = json!({
+                "schema": "code-intel-artifact-ref.v1", "artifactSchema": reference_schema,
+                "type": "doctor.observation", "path": "doctor.json",
+                "sha256": capability::sha256_hex(&bytes), "consumedSnapshotIdentity": snapshot
+            });
+            let result =
+                artifact_ref::verify_inputs(&json!([reference]), Some(root.path()), &snapshot);
+            if let Some(expected) = expected_error {
+                let error = result.err().expect("invalid Artifact Ref was accepted");
+                assert!(error.message().contains(expected), "{}", error.message());
+            } else {
+                let accepted = result.unwrap_or_else(|error| panic!("{}", error.message()));
+                assert_eq!(accepted[0].bytes(), bytes);
+            }
+        }
+        if version == "v2" {
+            let mut external = payload.clone();
+            external["tools"] = json!([{"name": "sentrux", "required": false, "presence": "missing", "readiness": "unavailable", "conformance": "not_evaluated", "admissibility": "not_evaluated"}]);
+            assert_rejected_by_both(validate, &validator, &external);
+        }
+    }
+}
+
+#[test]
 fn surgery_plan_schema_agrees_with_validator() {
     let validator = schema_validator("code-intel-surgery-plan.v1");
     let good = json!({

@@ -72,7 +72,7 @@ fn home(set: bool, exists: bool) -> CodeIntelHome {
 fn missing_list_preserves_the_retired_scripts_wording_and_order() {
     let checks = json!({
         "config": {"found": true, "parsed": false, "parseError": "bad json"},
-        "sentrux": {"core": {"found": false}, "pro": {"found": false}},
+        "sentrux": {"builtin": {"found": false}},
         "graphProvider": {"binaryFound": false},
         "repo": {"path": "x", "exists": false}
     });
@@ -81,12 +81,11 @@ fn missing_list_preserves_the_retired_scripts_wording_and_order() {
         json!({"name": "repomix", "required": false, "found": false}),
     ];
     assert_eq!(
-        missing_list(&checks, &tools, false, &home(true, false)),
+        missing_list(&checks, &tools, &home(true, false)),
         vec![
             "pipeline config: invalid JSON (bad json)".to_string(),
             "rg".to_string(),
-            "sentrux core".to_string(),
-            "sentrux pro auto-activation".to_string(),
+            "sentrux builtin".to_string(),
             "repo path".to_string(),
             "CODE_INTEL_HOME: directory does not exist (C:/nope)".to_string(),
         ]
@@ -94,19 +93,21 @@ fn missing_list_preserves_the_retired_scripts_wording_and_order() {
 }
 
 #[test]
-fn builtin_sentrux_makes_the_external_overlay_optional() {
+fn external_success_does_not_satisfy_missing_builtin_sentrux() {
     let checks = json!({
         "config": {"found": true, "parsed": true},
-        "sentrux": {"core": {"found": false}, "pro": {"found": false}},
-        "graphProvider": {"binaryFound": true},
+        "sentrux": {"builtin": {"found": false}, "core": {"found": true}, "pro": {"found": true}},
         "repo": {"exists": true}
     });
-    let tools = vec![json!({"name": "sentrux", "required": false, "found": false})];
-    assert!(missing_list(&checks, &tools, true, &home(false, false)).is_empty());
+    let tools = vec![json!({"name": "sentrux", "required": false, "found": true})];
+    assert_eq!(
+        missing_list(&checks, &tools, &home(false, false)),
+        ["sentrux builtin"]
+    );
 }
 
 #[test]
-fn observation_carries_the_v1_contract_and_every_retired_check() {
+fn observation_reports_current_tools_and_builtin_sentrux() {
     let root = scratch("contract");
     let mut options = Options::new(root.clone());
     options.repo_path = Some(display(&root));
@@ -144,7 +145,7 @@ fn observation_carries_the_v1_contract_and_every_retired_check() {
         .collect::<Vec<_>>();
     assert_eq!(
         names,
-        vec!["rg", "git", "python", "repowise", "repomix", "sentrux", "ast-grep", "weco"]
+        vec!["rg", "git", "python", "repowise", "repomix", "ast-grep", "weco"]
     );
     assert!(observation["checks"]["weco"]["byokConfigured"].is_boolean());
     assert!(observation["checks"]["weco"]["accountConfigured"].is_boolean());

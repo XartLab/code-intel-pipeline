@@ -30,13 +30,7 @@ fn fixture_repo(root: &Path) -> PathBuf {
     repo
 }
 
-/// Stub tool binaries so the DAG's always-required `doctor` node passes its
-/// bootstrap/conformance checks without depending on whatever happens to be
-/// on the host's real PATH. Mirrors `dag_run.rs`'s `doctor_tool_fixture`
-/// (including the Windows `.cmd` branch — a plain shebang script is not an
-/// executable Windows can launch, and a non-conforming `sentrux` fails the
-/// doctor's provider-conformance check even though `--profile offline`
-/// disables the sentrux *capability* itself).
+/// Isolate the presence checks for the offline DAG's required tools.
 fn doctor_tool_fixture(root: &Path) -> PathBuf {
     let bin = root.join("doctor-tools");
     fs::create_dir_all(&bin).expect("doctor tool fixture dir");
@@ -49,22 +43,12 @@ fn doctor_tool_fixture(root: &Path) -> PathBuf {
             )
             .unwrap();
         }
-        fs::write(
-            bin.join("sentrux.cmd"),
-            "@echo off\r\necho Enforce architectural rules\r\necho Tier: pro\r\nexit /b 0\r\n",
-        )
-        .unwrap();
     }
     #[cfg(not(windows))]
     {
         for name in ["rg", "git", "python", "repowise"] {
             common::write_executable(&bin, name, "#!/bin/sh\nexit 0\n");
         }
-        common::write_executable(
-            &bin,
-            "sentrux",
-            "#!/bin/sh\necho 'Enforce architectural rules'\necho 'Tier: pro'\nexit 0\n",
-        );
     }
     bin
 }

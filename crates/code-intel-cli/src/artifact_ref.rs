@@ -213,6 +213,15 @@ pub(crate) fn verify_artifact_ref(
                 ));
             }
         }
+        "doctor.observation" => {
+            let value = validate_doctor_observation(&bytes, expected_contract.artifact_schema)
+                .map_err(ArtifactError::Contract)?;
+            if value["snapshotIdentity"] != consumed {
+                return Err(ArtifactError::Contract(
+                    "doctor observation payload snapshot differs from its Artifact Ref".into(),
+                ));
+            }
+        }
         _ => (expected_contract.validate_payload)(&bytes).map_err(ArtifactError::Contract)?,
     }
     Ok(VerifiedArtifact {
@@ -287,7 +296,17 @@ fn diagnosis_family_contract(schema: &str, artifact_type: &str) -> Option<Artifa
             artifact_schema: "code-intel-doctor-observation.v1",
             artifact_type: "doctor.observation",
             max_bytes: 8 * 1024 * 1024,
-            validate_payload: validate_doctor_observation,
+            validate_payload: |bytes| {
+                validate_doctor_observation(bytes, "code-intel-doctor-observation.v1").map(drop)
+            },
+        }),
+        ("code-intel-doctor-observation.v2", "doctor.observation") => Some(ArtifactContract {
+            artifact_schema: "code-intel-doctor-observation.v2",
+            artifact_type: "doctor.observation",
+            max_bytes: 8 * 1024 * 1024,
+            validate_payload: |bytes| {
+                validate_doctor_observation(bytes, "code-intel-doctor-observation.v2").map(drop)
+            },
         }),
         ("code-intel-repository-survival-scan-result.v1", "repository.survival-scan") => {
             Some(ArtifactContract {
@@ -2780,12 +2799,13 @@ fn validate_workflow_recommendation(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|error| format!("doctor observation is not UTF-8: {error}"))?;
-    reject_duplicate_json_keys(text)?;
-    let value: Value = serde_json::from_str(text)
-        .map_err(|error| format!("doctor observation is invalid JSON: {error}"))?;
+fn validate_doctor_observation(bytes: &[u8], schema: &str) -> Result<Value, String> {
+    let bootstrap_schema = match schema {
+        "code-intel-doctor-observation.v1" => "code-intel-doctor-bootstrap-observation.v1",
+        "code-intel-doctor-observation.v2" => "code-intel-doctor-bootstrap-observation.v2",
+        _ => return Err("unsupported doctor observation schema".into()),
+    };
+    let value = parse_contract_json(bytes, "doctor observation")?;
     let object = value
         .as_object()
         .ok_or_else(|| "doctor observation must be an object".to_string())?;
@@ -2804,19 +2824,26 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
     .into_iter()
     .collect::<BTreeSet<_>>();
     if object.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected
-        || value["schema"] != "code-intel-doctor-observation.v1"
+        || value["schema"] != schema
         || !value["snapshotIdentity"].as_str().is_some_and(valid_digest)
         || !value
             .pointer("/environmentPolicy/sha256")
             .and_then(Value::as_str)
             .is_some_and(valid_digest)
-        || value.pointer("/bootstrap/authority") != Some(&Value::String("observation_only".into()))
+        || value["bootstrap"]["schema"] != bootstrap_schema
+        || value["bootstrap"]["authority"] != "observation_only"
+        || !value["bootstrap"]["ready"].is_boolean()
         || value["engineeringFacts"]
             .as_array()
             .map_or(true, |facts| !facts.is_empty())
     {
         return Err("doctor observation top-level contract is invalid".into());
     }
+    exact_object_keys(
+        &value["bootstrap"],
+        &["schema", "authority", "ready"],
+        "doctor bootstrap",
+    )?;
     let policy = value
         .pointer("/environmentPolicy/policy")
         .ok_or_else(|| "doctor observation environment policy is missing".to_string())?;
@@ -2852,6 +2879,9 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
             ],
             "doctor tool",
         )?;
+        if schema == "code-intel-doctor-observation.v2" && tool["name"] == "sentrux" {
+            return Err("doctor observation tools must exclude unprobed external Sentrux".into());
+        }
     }
     for provider in value["providers"]
         .as_array()
@@ -2889,7 +2919,7 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
             );
         }
     }
-    Ok(())
+    Ok(value)
 }
 
 fn exact_object_keys(value: &Value, expected: &[&str], context: &str) -> Result<(), String> {

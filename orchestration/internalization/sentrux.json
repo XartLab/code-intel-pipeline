@@ -7,7 +7,7 @@
     "kind": "adapted_capability",
     "source": {
       "uri": "unverified-upstream:sentrux; local-adapter=crates/code-intel-cli/src/sentrux_adapter.rs",
-      "revision": "unverified-upstream; local-adapter-sha256:4702bbed12b8012e8f0c84c601c148e5557554449922860b19b96605538b9701; local-conformance-sha256:d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471"
+      "revision": "unverified-upstream; local-adapter-sha256:4702bbed12b8012e8f0c84c601c148e5557554449922860b19b96605538b9701; local-conformance-sha256:d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e"
     },
     "license": {
       "id": "UNKNOWN-RESEARCH-ONLY",
@@ -45,7 +45,7 @@
     },
     "conformanceEvidence": {
       "evidenceIds": [
-        "local:b03:sentrux-adapter-conformance:d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+        "local:b03:sentrux-adapter-conformance:d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
         "local:b03:production-operation-trace",
         "gap:sentrux:upstream-exact-revision-conformance"
       ],
@@ -88,7 +88,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/sentrux_adapter.rs",
-        "sha256": "d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+        "sha256": "d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
         "testName": "real_quality_only_decline_is_admitted_as_advisory_not_a_hard_violation"
       }
     },
@@ -107,7 +107,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/dag_run.rs",
-        "sha256": "c3b462b757a17d96e9d41e14dbaa22b7cea5e069d9825a43c20bc98cc6ed1efa",
+        "sha256": "bc663d4eb94d583e58688d09ae2cc5b6d35524343b28ebbd9cd5b228f871b5b8",
         "testName": "production_dag_output_commits_and_enters_the_authoritative_index"
       }
     },
@@ -126,7 +126,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/sentrux_adapter.rs",
-        "sha256": "d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+        "sha256": "d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
         "testName": "real_quality_only_decline_is_admitted_as_advisory_not_a_hard_violation"
       }
     },
@@ -145,7 +145,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/sentrux_adapter.rs",
-        "sha256": "d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+        "sha256": "d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
         "testName": "real_quality_only_decline_is_admitted_as_advisory_not_a_hard_violation"
       }
     },
@@ -164,7 +164,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/sentrux_adapter.rs",
-        "sha256": "d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+        "sha256": "d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
         "testName": "forged_missing_old_or_contradictory_policy_claims_are_rejected_at_public_route"
       }
     },
@@ -183,7 +183,7 @@
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/dag_run.rs",
-        "sha256": "c3b462b757a17d96e9d41e14dbaa22b7cea5e069d9825a43c20bc98cc6ed1efa",
+        "sha256": "bc663d4eb94d583e58688d09ae2cc5b6d35524343b28ebbd9cd5b228f871b5b8",
         "testName": "production_run_preserves_doctor_domain_failure_and_completes_unrelated_branch"
       }
     }
@@ -252,7 +252,7 @@
       "description": "Pipeline-owned B03 structural-evidence adapter and normalization boundary",
       "evidenceIds": [
         "local:b03:adapter-source-sha256:4702bbed12b8012e8f0c84c601c148e5557554449922860b19b96605538b9701",
-        "local:b03:sentrux-adapter-conformance:d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471"
+        "local:b03:sentrux-adapter-conformance:d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e"
       ]
     },
     {
@@ -268,7 +268,7 @@
       "description": "Pipeline-owned built-in structural gate engine (metrics, rules check, versioned blocking/advisory admission, cycle detection)",
       "evidenceIds": [
         "local:b03:native-gate-source-sha256:9bb6ec43f3152e483b6426ebc9839626950ff7c5042493265d7c9e3179f5be64",
-        "local:b03:native-gate-conformance:c3b462b757a17d96e9d41e14dbaa22b7cea5e069d9825a43c20bc98cc6ed1efa"
+        "local:b03:native-gate-conformance:bc663d4eb94d583e58688d09ae2cc5b6d35524343b28ebbd9cd5b228f871b5b8"
       ]
     }
   ],
@@ -324,7 +324,7 @@
     "effectiveAt": 1783900800,
     "replacementRecordId": null,
     "evidenceIds": [
-      "local:b03:sentrux-adapter-conformance:d3945bdd2de2164de1518fe24335b6cab365f085aa95e085655c1941316c8471",
+      "local:b03:sentrux-adapter-conformance:d71544cdee26223426dd6f780c838a7d4a85658a6d312779b9eb47357af0733e",
       "local:b03:production-operation-trace",
       "gap:sentrux:upstream-revision",
       "gap:sentrux:license",

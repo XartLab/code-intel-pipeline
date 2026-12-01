@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Default doctor, setup, and A01 use built-in Sentrux readiness (#532). Replace `code-intel doctor bootstrap --require-provider-conformance --json` with `code-intel doctor bootstrap --repo-path . --no-require-repowise --json`. Bootstrap and A01 write v2 observations, setup keeps its v1 envelope, and A01 reads both versions. Deploy the dual reader before writing v2 to a shared authority root. Keep old installers and CLI binaries paired with their own releases. [Doctor contract and migration](docs/doctor-envelope.md)
+
 ### Removed
 
 - **Understand Anything and the whole `architecture_graph` stage** ([#500](https://github.com/2233admin/code-intel-pipeline/issues/500)): the internal Rust graph generator, the B02 graph adapter and the DAG `evidence.graph` node are gone. Commands `code-intel graph`, its alias `understand` and `provider graph-adapt` now fail as unknown commands; `provider`/`route` no longer list `understand/*` or `graph/adapt` operations. Flags `run dag-coordinate|execute --require-understand-graph` and `--doctor-require-understand` (exit 64) and `doctor bootstrap --require-understand` (exit 65) are unknown arguments, and the doctor capability rejects the `requireUnderstand` option. Registry: stage `architecture_graph`, integrations `provider.graph-adapt`, `graph.code-intel-understand` and `graph.understand-external`, the `understand_compatible_graph` capability and `graph`/`graphFull`/`graphAdapt` commands, `orchestration/internalization/graph.json` and the graph route-result / architecture-graph port schemas. Doctor observation: `checks.understandAnything` and `checks.repo.understandGraph` are dropped, `checks.graphProvider` keeps only `binaryFound`/`binaryPath` (read by the install-smoke gate), and the `graph.code-intel` provider row is gone. Hospital diagnosis drops the `architecture graph missing` rung; missing graph evidence no longer affects the verdict. Architecture graphs will come from the repowise dependency graph ([#499](https://github.com/2233admin/code-intel-pipeline/issues/499)).

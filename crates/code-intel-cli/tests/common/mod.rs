@@ -30,7 +30,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// with `.env(...)` after calling this — the point is that it becomes a
 /// property of the test rather than of the shell.
 pub fn cli() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_code-intel"));
+    cli_at(Path::new(env!("CARGO_BIN_EXE_code-intel")))
+}
+
+pub fn cli_at(binary: &Path) -> Command {
+    let mut command = Command::new(binary);
     for name in env_contract::PIPELINE_VARS {
         command.env_remove(name);
     }
@@ -58,7 +62,6 @@ pub fn hostile_env() -> Vec<(&'static str, &'static str)> {
             "/nonexistent/hostile/manifest.json",
         ),
         ("CODE_INTEL_TEST_RG_EXTRA_PATH", "hostile/extra.rs"),
-        ("SENTRUX_AUTO_PRO", "1"),
     ]
 }
 
@@ -141,6 +144,60 @@ fn write_executable_file(path: &Path, body: &str) {
 #[cfg(windows)]
 fn write_executable_file(path: &Path, body: &str) {
     fs::write(path, body).expect("write fixture");
+}
+
+#[allow(dead_code)]
+pub fn path_tool(tool: &str) -> PathBuf {
+    let name = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH").expect("tool PATH"))
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(&name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| panic!("{name} must be on PATH"))
+}
+
+#[allow(dead_code)]
+pub fn copy_path_tools(bin: &Path, tools: &[&str]) {
+    for tool in tools {
+        let source = path_tool(tool);
+        let destination = bin.join(source.file_name().unwrap());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(source, destination).unwrap();
+        #[cfg(windows)]
+        fs::copy(source, destination).unwrap();
+    }
+}
+
+#[allow(dead_code)]
+pub fn sentrux_probe_fixture(bin: &Path, healthy: Option<bool>) -> PathBuf {
+    let marker = bin.join("external-sentrux-started");
+    let Some(healthy) = healthy else {
+        return marker;
+    };
+    let exit = if healthy { 0 } else { 7 };
+    #[cfg(windows)]
+    let fixture = write_executable(
+        bin,
+        "sentrux.cmd",
+        &format!("@echo off\r\necho started>\"{}\"\r\nif \"%~1\"==\"check\" (echo Enforce architectural rules) else (echo Tier: pro)\r\nexit /b {exit}\r\n", marker.display()),
+    );
+    #[cfg(unix)]
+    let fixture = write_executable(
+        bin,
+        "sentrux",
+        &format!("#!/bin/sh\nprintf started > '{}'\nif [ \"$1\" = check ]; then echo 'Enforce architectural rules'; else echo 'Tier: pro'; fi\nexit {exit}\n", marker.display().to_string().replace('\'', "'\\''")),
+    );
+    let output = Command::new(fixture)
+        .args(["check", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(exit));
+    assert!(
+        marker.is_file(),
+        "external process fixture did not mark its start"
+    );
+    fs::remove_file(&marker).unwrap();
+    marker
 }
 
 #[test]

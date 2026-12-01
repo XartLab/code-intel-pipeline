@@ -114,8 +114,8 @@ pub(super) const COMMAND_ROUTES: &[CommandRoute] = &[
             Public,
             ProviderAdmin,
             Administrative,
-            &[CommandEffect::RepoRead, CommandEffect::ProcessSpawn],
-            stdout!("code-intel-doctor-bootstrap-observation.v1", "text-format:doctor-bootstrap-human.v1"),
+            &[CommandEffect::RepoRead],
+            stdout!("code-intel-doctor-bootstrap-observation.v2", "text-format:doctor-bootstrap-human.v1"),
             exits!(0, 1, 65),
             "retire only after typed administration parity and release-package verification"
         ),
@@ -563,8 +563,8 @@ pub(super) const COMMAND_ROUTES: &[CommandRoute] = &[
             Compatibility,
             ProviderAdmin,
             Administrative,
-            &[CommandEffect::RepoRead, CommandEffect::ProcessSpawn],
-            stdout!("code-intel-doctor-observation.v1", "text-format:doctor-human.v1"),
+            &[CommandEffect::RepoRead],
+            stdout!("artifact-format:artifact-directory-doctor-json.v1", "text-format:doctor-human.v1"),
             exits!(0, 1),
             "retire after typed administration parity and release compatibility coverage"
         ),
