@@ -440,7 +440,6 @@ fn default_pipeline_root() -> PathBuf {
 }
 
 /// The human-readable rendering printed without `--json`.
-/// CI reads these lines, so the wording is preserved verbatim.
 pub(crate) fn render_human(observation: &Value) -> String {
     let text = |pointer: &str| {
         observation
@@ -459,29 +458,42 @@ pub(crate) fn render_human(observation: &Value) -> String {
 
     let mut lines = vec![headline(observation)];
     lines.push(format!("Config: {}", text("/checks/config/path")));
+    let mut external_sentrux = false;
     if let Some(tools) = observation
         .pointer("/checks/tools")
         .and_then(Value::as_array)
     {
         for tool in tools {
-            lines.push(format!(
-                "{} {} {}",
-                mark(tool["found"].as_bool().unwrap_or(false)),
-                tool["name"].as_str().unwrap_or_default(),
-                tool["source"].as_str().unwrap_or_default()
-            ));
+            let name = tool["name"].as_str().unwrap_or_default();
+            let found = tool["found"].as_bool().unwrap_or(false);
+            let source = tool["source"].as_str().unwrap_or_default();
+            if name == "sentrux" {
+                external_sentrux = found;
+                if found {
+                    lines.push(format!("Sentrux executable: {source}"));
+                }
+                continue;
+            }
+            lines.push(format!("{} {name} {source}", mark(found)));
         }
     }
-    let builtin = flag("/checks/sentrux/builtin/found");
+    let sentrux = &observation["checks"]["sentrux"];
+    for (name, probe) in [
+        ("sentrux-core", &sentrux["core"]),
+        ("sentrux-pro", &sentrux["pro"]),
+    ] {
+        let status = match (probe["found"].as_bool().unwrap_or(false), external_sentrux) {
+            (true, _) => "OK",
+            (false, true) => "FAILED",
+            (false, false) => "MISSING",
+        };
+        let output = probe["output"].as_str().unwrap_or_default();
+        let separator = if output.is_empty() { "" } else { " " };
+        lines.push(format!("{status} {name} (external){separator}{output}"));
+    }
     lines.push(format!(
-        "{} sentrux-core {}",
-        mark(flag("/checks/sentrux/core/found") || builtin),
-        text("/checks/sentrux/core/output")
-    ));
-    lines.push(format!(
-        "{} sentrux-pro {}",
-        mark(flag("/checks/sentrux/pro/found") || builtin),
-        text("/checks/sentrux/pro/output")
+        "{} sentrux-builtin",
+        mark(flag("/checks/sentrux/builtin/found"))
     ));
     lines.extend(repo_lines(observation, &text, &flag));
     lines.join("\n")
