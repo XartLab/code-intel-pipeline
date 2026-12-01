@@ -355,3 +355,157 @@ fn an_unknown_flag_fails_closed_without_emitting_an_observation() {
     assert_eq!(observation, Value::Null);
     assert!(stderr.contains("unknown argument for doctor bootstrap"));
 }
+
+#[test]
+fn human_output_separates_external_sentrux_probes_from_builtin() {
+    let scratch = TempDir::new("doctor-sentrux-human");
+    let root = scratch.path();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(root.join("pipeline.config.json"), "{}").unwrap();
+
+    // Keep only the real required tools and the fixture on the child's PATH.
+    let ambient_path = std::env::var_os("PATH").expect("locate git and rg");
+    for tool in ["git", "rg"] {
+        let name = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+        let source = std::env::split_paths(&ambient_path)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(&name))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| panic!("{name} must be on PATH"));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(source, bin.join(&name)).unwrap();
+        #[cfg(windows)]
+        fs::copy(source, bin.join(&name)).unwrap();
+    }
+    let path = std::env::join_paths([&bin]).expect("fixture PATH");
+    let run = |args: &[&str], require_pro: bool| {
+        let mut command = common::cli_in(root);
+        command
+            .args(["doctor", "bootstrap", "--pipeline-root"])
+            .arg(root)
+            .args(["--no-require-repowise", "--nonce", "sentrux-fixture"])
+            .args(args)
+            .env("PATH", &path);
+        if require_pro {
+            command.env("SENTRUX_AUTO_PRO", "1");
+        }
+        let output = command.output().expect("run doctor bootstrap");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+            String::from_utf8(output.stderr).expect("UTF-8 stderr"),
+        )
+    };
+
+    let core_help = "Enforce architectural rules (fixture)";
+    let core_error = "fixture core probe failed";
+    let pro_status = "Tier: pro (fixture)";
+    let free_status = "Tier: free (fixture)";
+    let absent = "sentrux was not found on PATH";
+    for (case, core, pro, core_output, pro_output, require_pro, strict_code) in [
+        (
+            "bad core", "FAILED", "OK", core_error, pro_status, false, 65,
+        ),
+        ("bad pro", "OK", "FAILED", core_help, free_status, true, 65),
+        ("absent", "MISSING", "MISSING", absent, absent, false, 0),
+        ("healthy", "OK", "OK", core_help, free_status, false, 0),
+    ] {
+        let fixture_present = case != "absent";
+        if fixture_present {
+            let core_exit = if core == "FAILED" { 7 } else { 0 };
+            #[cfg(unix)]
+            common::write_executable(
+                &bin,
+                "sentrux",
+                &format!(
+                    "#!/bin/sh\nif [ \"$1\" = check ]; then\n  echo '{core_output}' >&2\n  exit {core_exit}\nfi\necho '{pro_output}'\n"
+                ),
+            );
+            #[cfg(windows)]
+            common::write_executable(
+                &bin,
+                "sentrux.cmd",
+                &format!(
+                    "@echo off\r\nif \"%~1\"==\"check\" goto core\r\necho {pro_output}\r\nexit /b 0\r\n:core\r\n>&2 echo {core_output}\r\nexit /b {core_exit}\r\n"
+                ),
+            );
+        }
+
+        let (code, stdout, stderr) = run(&["--json"], require_pro);
+        assert_eq!(code, Some(0), "{case}: {stdout}\n{stderr}");
+        assert!(stderr.is_empty(), "{case}: {stderr}");
+        let observation: Value = serde_json::from_str(&stdout).expect("one observation document");
+        let checks = &observation["checks"];
+        let external = checks["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "sentrux")
+            .expect("external Sentrux tool observation");
+        assert_eq!(external["found"], fixture_present, "{case}: {external}");
+        assert_eq!(checks["sentrux"]["builtin"]["found"], true, "{case}");
+        for (probe, state, detail) in [("core", core, core_output), ("pro", pro, pro_output)] {
+            let observed = &checks["sentrux"][probe];
+            assert_eq!(observed["found"], state == "OK", "{case}: {observed}");
+            assert_eq!(observed["output"], detail, "{case}: {observed}");
+        }
+        assert_eq!(observation["ok"], true, "{case}");
+
+        for (args, expected_code) in [
+            (&[][..], 0),
+            (&["--require-provider-conformance"][..], strict_code),
+        ] {
+            let (code, stdout, stderr) = run(args, require_pro);
+            assert_eq!(code, Some(expected_code), "{case}: {stdout}\n{stderr}");
+            if expected_code == 65 {
+                assert!(
+                    stderr
+                        .contains("provider conformance failed: sentrux present but nonconforming"),
+                    "{case}: {stderr}"
+                );
+            } else {
+                assert!(stderr.is_empty(), "{case}: {stderr}");
+            }
+            assert_eq!(
+                stdout.lines().next(),
+                Some("Code intel doctor: OK"),
+                "{case}"
+            );
+            assert!(
+                stdout
+                    .lines()
+                    .any(|line| line.starts_with("Invocation identity: ")
+                        && line.ends_with(" nonce=sentrux-fixture")),
+                "{case}: {stdout}"
+            );
+            for (name, status, detail) in [
+                ("sentrux-core", core, core_output),
+                ("sentrux-pro", pro, pro_output),
+                ("sentrux-builtin", "OK", ""),
+            ] {
+                let mut lines = stdout
+                    .lines()
+                    .filter(|line| line.split_whitespace().nth(1) == Some(name));
+                let line = lines
+                    .next()
+                    .unwrap_or_else(|| panic!("{case}: missing {name} status\n{stdout}"));
+                assert_eq!(
+                    line.split_whitespace().next(),
+                    Some(status),
+                    "{case}: {line}"
+                );
+                if !detail.is_empty() {
+                    assert!(line.contains(detail), "{case}: {line}");
+                }
+                assert_eq!(lines.next(), None, "{case}: duplicate {name} status");
+            }
+        }
+        if fixture_present {
+            #[cfg(unix)]
+            fs::remove_file(bin.join("sentrux")).unwrap();
+            #[cfg(windows)]
+            fs::remove_file(bin.join("sentrux.cmd")).unwrap();
+        }
+    }
+}
