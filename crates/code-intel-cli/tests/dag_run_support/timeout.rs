@@ -9,9 +9,10 @@ use crate::common::{path_tool, write_executable, TempDir};
 
 fn slow_inventory_rg(bin: &Path) {
     let rg = path_tool("rg");
+    // Keep %0 bound to the script so markers land outside the leased repo.
     #[cfg(windows)]
     write_executable(bin, "rg.cmd", &format!(
-        "@echo off\r\nsetlocal DisableDelayedExpansion\r\n:scan\r\nif \"%~1\"==\"!**/target/**\" goto inventory\r\nif \"%~1\"==\"\" goto snapshot\r\nshift\r\ngoto scan\r\n:snapshot\r\n>>\"%~dp0snapshot-forwarded\" echo %*\r\n\"{}\" %*\r\nexit /b %errorlevel%\r\n:inventory\r\necho started>\"%~dp0inventory-started\"\r\nping.exe -n 9 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n:scan\r\nif \"%~1\"==\"!**/target/**\" goto inventory\r\nif \"%~1\"==\"\" goto snapshot\r\nshift /1\r\ngoto scan\r\n:snapshot\r\n>>\"%~dp0snapshot-forwarded\" echo %*\r\n\"{}\" %*\r\nexit /b %errorlevel%\r\n:inventory\r\necho started>\"%~dp0inventory-started\"\r\nping.exe -n 9 127.0.0.1 >nul\r\nexit /b 0\r\n",
         rg.display()
     ));
     #[cfg(unix)]
@@ -102,6 +103,7 @@ pub(super) fn production_run_timeout_keeps_sibling_artifact_and_commits_manifest
     assert!(bin.join("inventory-started").is_file());
     let forwarded = fs::read_to_string(bin.join("snapshot-forwarded")).unwrap();
     assert!(forwarded.contains("--files"), "{forwarded}");
+    assert!(forwarded.contains("--no-ignore-exclude"), "{forwarded}");
     assert!(!forwarded.contains("!**/target/**"), "{forwarded}");
     let execution: Value = serde_json::from_slice(&stdout).unwrap();
     assert_eq!(execution["outcome"], "timeout");
