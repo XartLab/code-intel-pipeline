@@ -121,12 +121,6 @@ fn doctor_schema_and_artifact_ref_enforce_version_and_snapshot_pairs() {
         let mut wrong_snapshot = payload.clone();
         wrong_snapshot["snapshotIdentity"] = json!("b".repeat(64));
         let other_schema = format!("code-intel-doctor-observation.{other_version}");
-        for (reference_schema, data, expected_error) in [
-            (&schema, &payload, None),
-            (&other_schema, &payload, Some("doctor observation")),
-            (&schema, &wrong_nested, Some("doctor observation")),
-            (&schema, &wrong_snapshot, Some("snapshot differs")),
-        ] {
             let bytes = serde_json::to_vec(data).unwrap();
             fs::write(root.path().join("doctor.json"), &bytes).unwrap();
             let reference = json!({
@@ -143,7 +137,10 @@ fn doctor_schema_and_artifact_ref_enforce_version_and_snapshot_pairs() {
                 let accepted = result.unwrap_or_else(|error| panic!("{}", error.message()));
                 assert_eq!(accepted[0].bytes(), bytes);
             }
-        }
+        verify_reference(&schema, &payload, None);
+        verify_reference(&other_schema, &payload, Some("doctor observation"));
+        verify_reference(&schema, &wrong_nested, Some("doctor observation"));
+        verify_reference(&schema, &wrong_snapshot, Some("snapshot differs"));
         if version == "v2" {
             let mut external = payload.clone();
             external["tools"] = json!([{"name": "sentrux", "required": false, "presence": "missing", "readiness": "unavailable", "conformance": "not_evaluated", "admissibility": "not_evaluated"}]);

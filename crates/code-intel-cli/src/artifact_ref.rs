@@ -2844,6 +2844,27 @@ fn validate_doctor_observation(bytes: &[u8], schema: &str) -> Result<Value, Stri
         &["schema", "authority", "ready"],
         "doctor bootstrap",
     )?;
+    if schema == "code-intel-doctor-observation.v2" {
+        let manifest = &value["manifest"];
+        exact_object_keys(manifest, &["reconciled", "findingCount"], "doctor manifest")?;
+        if !manifest["reconciled"].is_boolean()
+            || !manifest["findingCount"]
+                .as_f64()
+                .is_some_and(|count| count >= 0.0 && count.fract() == 0.0)
+        {
+            return Err("doctor manifest values are invalid".into());
+        }
+        let diagnostics = &value["diagnostics"];
+        exact_object_keys(
+            diagnostics,
+            &["bootstrapReady", "manifestReady"],
+            "doctor diagnostics",
+        )?;
+        if !diagnostics["bootstrapReady"].is_boolean() || !diagnostics["manifestReady"].is_boolean()
+        {
+            return Err("doctor diagnostics values are invalid".into());
+        }
+    }
     let policy = value
         .pointer("/environmentPolicy/policy")
         .ok_or_else(|| "doctor observation environment policy is missing".to_string())?;
