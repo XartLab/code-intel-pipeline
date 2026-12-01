@@ -32,7 +32,6 @@ pub const PIPELINE_VARS: &[&str] = &[
     "CODE_INTEL_LANG",
     "CODE_INTEL_TEST_RG_EXTRA_PATH",
     "CODEGRAPH_INSTALL_DIR",
-    "SENTRUX_AUTO_PRO",
 ];
 
 /// Variables the operating system or shell owns. Tests inherit or set these

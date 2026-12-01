@@ -32,6 +32,7 @@ impl Fixture {
             root.join("release/bin").join(binary),
         )
         .unwrap();
+        fs::write(root.join("release/pipeline.config.json"), "{}").unwrap();
         let skill = root.join("release/skills/code-intel-pipeline");
         fs::create_dir_all(skill.join("scripts")).unwrap();
         fs::write(skill.join("SKILL.md"), "# code-intel-pipeline\n").unwrap();
@@ -57,6 +58,7 @@ impl Fixture {
             .env("USERPROFILE", self.home())
             .env("LOCALAPPDATA", self.home().join("AppData/Local"))
             .env("PATH", self.root.join("empty-path"))
+            .env("SENTRUX_AUTO_PRO", "1")
             .env_remove("XDG_DATA_HOME")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("ZDOTDIR");
@@ -103,6 +105,7 @@ fn installs_binary_and_skill_then_a_second_run_changes_nothing() {
     assert_eq!(output.status.code(), Some(0), "{first:#}");
     assert_eq!(first["schema"], "code-intel-setup.v1");
     assert_eq!(first["ok"], true);
+    assert_eq!(first["doctor"]["skipped"], true);
     let statuses = Fixture::statuses(&first);
     for name in ["binary", "skill:source", "skill:claude", "skill:codex"] {
         assert_eq!(status(&statuses, name), "installed", "{first:#}");
@@ -150,6 +153,47 @@ fn installs_binary_and_skill_then_a_second_run_changes_nothing() {
             status == "already_present" || status == "skipped",
             "{name} was {status} on the second run: {second:#}"
         );
+    }
+}
+
+#[test]
+fn setup_doctor_uses_builtin_sentrux_even_with_an_external_on_path() {
+    for (name, healthy) in [
+        ("absent", None),
+        ("healthy", Some(true)),
+        ("broken", Some(false)),
+    ] {
+        let fixture = Fixture::new(name);
+        let bin = fixture.root.join("empty-path");
+        common::copy_path_tools(&bin, &["git", "rg"]);
+        let marker = common::sentrux_probe_fixture(&bin, healthy);
+        let (output, setup) = fixture.setup(&["--no-modify-path"]);
+        assert!(!marker.exists(), "setup started external Sentrux ({name})");
+        assert_eq!(output.status.code(), Some(0), "{setup:#}");
+        assert_eq!(setup["schema"], "code-intel-setup.v1");
+        assert_eq!(setup["doctor"]["ok"], true, "{setup:#}");
+        assert!(setup["doctor"]["installHints"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(setup["actions"].is_array());
+        #[cfg(windows)]
+        assert!(setup["pathRefresh"].is_null());
+        #[cfg(unix)]
+        assert!(setup["pathRefresh"].as_str().unwrap().contains("env.sh"));
+        let raw = &setup["doctor"]["observation"];
+        assert_eq!(raw["schema"], "code-intel-doctor-bootstrap-observation.v2");
+        assert_eq!(
+            raw["checks"]["sentrux"],
+            serde_json::json!({
+                "builtin": {"found": true}, "external": {"status": "not_probed"}
+            })
+        );
+        assert!(raw["checks"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|tool| tool["name"] != "sentrux"));
     }
 }
 

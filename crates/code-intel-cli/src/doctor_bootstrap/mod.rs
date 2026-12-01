@@ -1,6 +1,6 @@
 //! Native bootstrap/environment probe.
 //!
-//! Emits `code-intel-doctor-bootstrap-observation.v1`, the same
+//! Emits `code-intel-doctor-bootstrap-observation.v2`, the same
 //! non-authoritative observation the doctor capability adapter consumes. The
 //! probe has exactly one implementation.
 //!
@@ -11,7 +11,7 @@
 //!
 //! This file assembles the envelope; the three submodules own the concerns it
 //! composes — `config` resolves the pipeline config and repository, `paths`
-//! derives platform locations, `probe` observes tools and command output.
+//! derives platform locations, `probe` observes tool presence.
 
 use std::path::{Path, PathBuf};
 
@@ -22,11 +22,6 @@ mod identity;
 pub(crate) mod paths;
 mod probe;
 
-// Included by path so every crate root that pulls this module in — the binary
-// and the adapter copies used by integration tests — resolves it the same way.
-#[path = "../doctor_provider_rows.rs"]
-mod doctor_provider_rows;
-
 use paths::display;
 // Re-exported so `language_pref` derives the user-level config root from the
 // same OS/`CODE_INTEL_DATA_ROOT` switch this probe already uses, instead of
@@ -35,7 +30,7 @@ pub(crate) use paths::{data_root, home_directory, resolve_platform};
 
 /// Marker the doctor capability adapter matches on. Kept as a constant so the
 /// probe and the adapter's contract check cannot drift.
-pub(crate) const BOOTSTRAP_SCHEMA: &str = "code-intel-doctor-bootstrap-observation.v1";
+pub(crate) const BOOTSTRAP_SCHEMA: &str = "code-intel-doctor-bootstrap-observation.v2";
 
 pub(crate) struct Options {
     /// Repo alias resolved through `pipeline.config.json`'s `repos` map.
@@ -97,16 +92,6 @@ pub(crate) fn observe(options: &Options) -> Result<Value, String> {
         .into_iter()
         .find(|path| path.is_file());
 
-    // The structural gate engine ships inside the code-intel binary; an
-    // external sentrux on PATH is an optional overlay, not a bootstrap
-    // requirement.
-    // This probe runs inside that binary, so a clean extracted package
-    // invoked by absolute path (bin dir not on PATH, no target/ builds)
-    // still has the engine (#396).
-    let builtin_sentrux = code_intel_binary.is_some()
-        || probe::locate("code-intel", prefix).is_some()
-        || std::env::current_exe().is_ok_and(|exe| exe.is_file());
-
     // #300: optional weco perf-optimize provider (WecoAI's AIDE-style
     // tree-search CLI). Never required — the built-in pipeline has no hard
     // dependency on it, mirroring repomix/ast-grep below. Captured separately
@@ -121,7 +106,6 @@ pub(crate) fn observe(options: &Options) -> Result<Value, String> {
         probe::probe_python(options.require_repowise, prefix),
         probe::probe_tool("repowise", options.require_repowise, prefix),
         probe::probe_tool("repomix", false, prefix),
-        probe::probe_tool("sentrux", !builtin_sentrux, prefix),
         // `edit.ast-grep-plan` ships as a production capability whose runtime
         // adapter resolves `ast-grep` through `tool_path`, so a machine
         // without it only finds out at capability-exec time, as
@@ -132,24 +116,6 @@ pub(crate) fn observe(options: &Options) -> Result<Value, String> {
         probe::probe_tool("ast-grep", false, prefix),
         weco_probe,
     ];
-
-    let sentrux_core = probe::probe_command_output(
-        "sentrux-core",
-        "sentrux",
-        &["check", "--help"],
-        prefix,
-        |text| probe::contains_ignore_case(text, probe::SENTRUX_CORE_MARKER),
-    );
-    // Tier: free is healthy without the SENTRUX_AUTO_PRO opt-in (Pro
-    // auto-activation is opt-in).
-    let require_pro_tier = probe::requires_pro_tier();
-    let sentrux_pro = probe::probe_command_output(
-        "sentrux-pro",
-        "sentrux",
-        &["pro", "status"],
-        prefix,
-        |text| probe::matches_tier(text, require_pro_tier),
-    );
 
     let home_dir = paths::home_directory();
     let assistance_plugins = probe::probe_assistance_plugins(
@@ -182,9 +148,10 @@ pub(crate) fn observe(options: &Options) -> Result<Value, String> {
         },
         "tools": tools,
         "sentrux": {
-            "core": sentrux_core,
-            "pro": sentrux_pro,
-            "builtin": {"found": builtin_sentrux}
+            // Every code-intel build links the native engine. Installed binary
+            // discovery is independent of the engine in this process.
+            "builtin": {"found": true},
+            "external": {"status": "not_probed"}
         },
         // Key name kept: the install-smoke gate (`.github/scripts/ci.py`,
         // DR-0001) reads `binaryFound`/`binaryPath` to confirm an installed
@@ -209,7 +176,7 @@ pub(crate) fn observe(options: &Options) -> Result<Value, String> {
         }
     });
 
-    let missing = missing_list(&checks, &tools, builtin_sentrux, &home);
+    let missing = missing_list(&checks, &tools, &home);
     Ok(json!({
         "schema": BOOTSTRAP_SCHEMA,
         "authority": "observation_only",
@@ -262,7 +229,7 @@ fn weco_account_configured_from(env_present: bool, credentials_file_present: boo
 /// (#301 research corrected the original assumption that BYOK alone was
 /// sufficient). Lives in `checks.weco.reason` rather than the
 /// `doctor_provider_rows` provider row: that row's schema
-/// (`providerObservation`, code-intel-doctor-observation.v1.schema.json)
+/// (`providerObservation`, code-intel-doctor-observation.v2.schema.json)
 /// sets `additionalProperties: false` on exactly
 /// `[id,presence,readiness,conformance,admissibility]`, so a free-text field
 /// there would fail schema validation.
@@ -339,12 +306,7 @@ fn code_intel_home(pipeline_root: &Path) -> CodeIntelHome {
 
 /// The `missing` list, in a stable order — several
 /// callers (installer checks, CI logs) read it as a comma-joined string.
-fn missing_list(
-    checks: &Value,
-    tools: &[Value],
-    builtin_sentrux: bool,
-    home: &CodeIntelHome,
-) -> Vec<String> {
+fn missing_list(checks: &Value, tools: &[Value], home: &CodeIntelHome) -> Vec<String> {
     let flag = |pointer: &str| {
         checks
             .pointer(pointer)
@@ -368,11 +330,8 @@ fn missing_list(
             missing.push(tool["name"].as_str().unwrap_or_default().to_string());
         }
     }
-    if !flag("/sentrux/core/found") && !builtin_sentrux {
-        missing.push("sentrux core".to_string());
-    }
-    if !flag("/sentrux/pro/found") && !builtin_sentrux {
-        missing.push("sentrux pro auto-activation".to_string());
+    if !flag("/sentrux/builtin/found") {
+        missing.push("sentrux builtin".to_string());
     }
     if checks["repo"].is_object() && !flag("/repo/exists") {
         missing.push("repo path".to_string());
@@ -458,7 +417,6 @@ pub(crate) fn render_human(observation: &Value) -> String {
 
     let mut lines = vec![headline(observation)];
     lines.push(format!("Config: {}", text("/checks/config/path")));
-    let mut external_sentrux = false;
     if let Some(tools) = observation
         .pointer("/checks/tools")
         .and_then(Value::as_array)
@@ -467,34 +425,14 @@ pub(crate) fn render_human(observation: &Value) -> String {
             let name = tool["name"].as_str().unwrap_or_default();
             let found = tool["found"].as_bool().unwrap_or(false);
             let source = tool["source"].as_str().unwrap_or_default();
-            if name == "sentrux" {
-                external_sentrux = found;
-                if found {
-                    lines.push(format!("Sentrux executable: {source}"));
-                }
-                continue;
-            }
             lines.push(format!("{} {name} {source}", mark(found)));
         }
-    }
-    let sentrux = &observation["checks"]["sentrux"];
-    for (name, probe) in [
-        ("sentrux-core", &sentrux["core"]),
-        ("sentrux-pro", &sentrux["pro"]),
-    ] {
-        let status = match (probe["found"].as_bool().unwrap_or(false), external_sentrux) {
-            (true, _) => "OK",
-            (false, true) => "FAILED",
-            (false, false) => "MISSING",
-        };
-        let output = probe["output"].as_str().unwrap_or_default();
-        let separator = if output.is_empty() { "" } else { " " };
-        lines.push(format!("{status} {name} (external){separator}{output}"));
     }
     lines.push(format!(
         "{} sentrux-builtin",
         mark(flag("/checks/sentrux/builtin/found"))
     ));
+    lines.push("NOT PROBED sentrux-external".to_string());
     lines.extend(repo_lines(observation, &text, &flag));
     lines.join("\n")
 }
@@ -554,13 +492,6 @@ fn repo_lines(
 pub(crate) fn run_raw(raw: &[String]) -> i32 {
     let mut options = Options::new(default_pipeline_root());
     let mut json_output = false;
-    // Bootstrap deliberately reports `ok` while an external provider overlay
-    // is broken, because the built-in engines make the overlay optional. The
-    // strict verdict — a *present* provider must conform — lives in the DAG
-    // doctor node, which CI runs before installing anything. This flag makes
-    // that same verdict callable after an install, so the branch every
-    // installed machine takes is reachable without a full pipeline run.
-    let mut require_provider_conformance = false;
     // Caller-supplied cache-buster (#197): a host command proxy that keys its
     // replay cache on command-line bytes can never hit when the caller varies
     // this value, and the echo in `invocationIdentity.nonce` proves the value
@@ -583,10 +514,6 @@ pub(crate) fn run_raw(raw: &[String]) -> i32 {
             }
             ("--no-require-repowise", _) => {
                 options.require_repowise = false;
-                1
-            }
-            ("--require-provider-conformance", _) => {
-                require_provider_conformance = true;
                 1
             }
             ("--repo", Some(value)) => {
@@ -640,15 +567,6 @@ pub(crate) fn run_raw(raw: &[String]) -> i32 {
         )
     };
     println!("{rendered}");
-    if require_provider_conformance {
-        let nonconforming = doctor_provider_rows::nonconforming_providers(&observation);
-        if !nonconforming.is_empty() {
-            return fail(&format!(
-                "provider conformance failed: {} present but nonconforming. A broken overlay on PATH is a verdict-drift hazard: reinstall it, or take it off PATH so the built-in engine applies.",
-                nonconforming.join(", ")
-            ));
-        }
-    }
     i32::from(!observation["ok"].as_bool().unwrap_or(false))
 }
 

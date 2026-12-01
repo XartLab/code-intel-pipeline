@@ -130,6 +130,15 @@ fn packaged_doctor_is_ready_without_python_pwsh_or_bin_on_path() {
         "packaged doctor must be ready with only git + rg (#396); exit {:?}, missing {missing:?}:\n{stdout}",
         output.status.code()
     );
+    assert_eq!(
+        report["schema"],
+        "code-intel-doctor-bootstrap-observation.v2"
+    );
+    assert_eq!(report["checks"]["sentrux"]["builtin"]["found"], true);
+    assert_eq!(
+        report["checks"]["sentrux"]["external"]["status"],
+        "not_probed"
+    );
 }
 
 #[test]
