@@ -28,7 +28,8 @@ code. `doctor.ok`, `missing`, `installHints`, and `pathRefresh` remain available
 `code-intel capability exec doctor` consumes one verified A03
 `repository.snapshot` Artifact Ref. It writes `doctor.observation` using
 `code-intel-doctor-observation.v2` in both the payload and `artifactSchema`.
-The A01 request and result still use `contractVersion: 1`. The new payload
+The A01 request still uses `contractVersion: 1`, and the result still uses
+`code-intel-capability-result.v1`. The new payload
 binds `bootstrap.schema` to raw bootstrap v2 and stores a digest of the
 environment policy. It excludes paths and command output.
 

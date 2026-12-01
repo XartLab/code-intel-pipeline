@@ -138,7 +138,7 @@ fn doctor_cli_emits_one_envelope_and_snapshot_bound_redacted_observation() {
     );
     assert_eq!(envelope["capability"], "doctor");
     assert_eq!(envelope["status"], "completed");
-    assert_eq!(envelope["contractVersion"], 1);
+    assert_eq!(envelope["schema"], "code-intel-capability-result.v1");
     assert_eq!(envelope["verdict"], "pass");
     assert_eq!(envelope["domainVerdict"], "pass");
     assert_eq!(
