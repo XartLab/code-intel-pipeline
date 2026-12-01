@@ -120,23 +120,26 @@ fn doctor_schema_and_artifact_ref_enforce_version_and_snapshot_pairs() {
         assert_rejected_by_both(validate, &validator, &wrong_nested);
         let mut wrong_snapshot = payload.clone();
         wrong_snapshot["snapshotIdentity"] = json!("b".repeat(64));
+        let verify_reference =
+            |reference_schema: &str, data: &Value, expected_error: Option<&str>| {
+                let bytes = serde_json::to_vec(data).unwrap();
+                fs::write(root.path().join("doctor.json"), &bytes).unwrap();
+                let reference = json!({
+                    "schema": "code-intel-artifact-ref.v1", "artifactSchema": reference_schema,
+                    "type": "doctor.observation", "path": "doctor.json",
+                    "sha256": capability::sha256_hex(&bytes), "consumedSnapshotIdentity": snapshot
+                });
+                let result =
+                    artifact_ref::verify_inputs(&json!([reference]), Some(root.path()), &snapshot);
+                if let Some(expected) = expected_error {
+                    let error = result.err().expect("invalid Artifact Ref was accepted");
+                    assert!(error.message().contains(expected), "{}", error.message());
+                } else {
+                    let accepted = result.unwrap_or_else(|error| panic!("{}", error.message()));
+                    assert_eq!(accepted[0].bytes(), bytes);
+                }
+            };
         let other_schema = format!("code-intel-doctor-observation.{other_version}");
-            let bytes = serde_json::to_vec(data).unwrap();
-            fs::write(root.path().join("doctor.json"), &bytes).unwrap();
-            let reference = json!({
-                "schema": "code-intel-artifact-ref.v1", "artifactSchema": reference_schema,
-                "type": "doctor.observation", "path": "doctor.json",
-                "sha256": capability::sha256_hex(&bytes), "consumedSnapshotIdentity": snapshot
-            });
-            let result =
-                artifact_ref::verify_inputs(&json!([reference]), Some(root.path()), &snapshot);
-            if let Some(expected) = expected_error {
-                let error = result.err().expect("invalid Artifact Ref was accepted");
-                assert!(error.message().contains(expected), "{}", error.message());
-            } else {
-                let accepted = result.unwrap_or_else(|error| panic!("{}", error.message()));
-                assert_eq!(accepted[0].bytes(), bytes);
-            }
         verify_reference(&schema, &payload, None);
         verify_reference(&other_schema, &payload, Some("doctor observation"));
         verify_reference(&schema, &wrong_nested, Some("doctor observation"));
@@ -145,6 +148,45 @@ fn doctor_schema_and_artifact_ref_enforce_version_and_snapshot_pairs() {
             let mut external = payload.clone();
             external["tools"] = json!([{"name": "sentrux", "required": false, "presence": "missing", "readiness": "unavailable", "conformance": "not_evaluated", "admissibility": "not_evaluated"}]);
             assert_rejected_by_both(validate, &validator, &external);
+            for (pointer, invalid, error) in [
+                ("/manifest", Value::Null, "doctor manifest"),
+                ("/manifest", json!({"reconciled": true}), "doctor manifest"),
+                ("/manifest/reconciled", json!("true"), "doctor manifest"),
+                ("/manifest/findingCount", json!(-1), "doctor manifest"),
+                ("/manifest/findingCount", json!(0.5), "doctor manifest"),
+                ("/diagnostics", Value::Null, "doctor diagnostics"),
+                (
+                    "/diagnostics",
+                    json!({"bootstrapReady": true}),
+                    "doctor diagnostics",
+                ),
+                (
+                    "/diagnostics/bootstrapReady",
+                    json!(1),
+                    "doctor diagnostics",
+                ),
+                (
+                    "/diagnostics/manifestReady",
+                    Value::Null,
+                    "doctor diagnostics",
+                ),
+                (
+                    "/diagnostics",
+                    json!({"bootstrapReady": true, "manifestReady": true, "extra": false}),
+                    "doctor diagnostics",
+                ),
+            ] {
+                let mut malformed = payload.clone();
+                *malformed.pointer_mut(pointer).unwrap() = invalid;
+                assert!(
+                    !validator.is_valid(&malformed),
+                    "schema accepts {malformed}"
+                );
+                verify_reference(&schema, &malformed, Some(error));
+            }
+            let mut integer = payload.clone();
+            integer["manifest"]["findingCount"] = json!(1.0);
+            assert_accepted_by_both(validate, &validator, &integer);
         }
     }
 }
