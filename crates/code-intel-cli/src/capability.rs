@@ -15,7 +15,7 @@ mod content_contract;
 #[path = "content_contract/sha256.rs"]
 mod content_sha256;
 pub(crate) use content_contract::{
-    is_digest, is_run_identity, reject_duplicate_json_keys, reject_duplicate_json_keys_within,
+    is_digest, reject_duplicate_json_keys, reject_duplicate_json_keys_within,
     require_exact_keys, validate_artifact_ref_shape, MAX_JSON_BYTES,
 };
 pub(crate) use content_sha256::{sha256_hex, Sha256};
@@ -769,10 +769,9 @@ fn validate_result_envelope(result: &Value) -> Result<(), String> {
     if provenance.keys().any(|key| !allowed.contains(key.as_str())) {
         return Err("result provenance contains an unknown field".to_string());
     }
-    if !provenance
+    if provenance
         .get("attemptId")
-        .and_then(Value::as_str)
-        .is_some_and(|v| !v.is_empty())
+        .and_then(Value::as_str).is_none_or(|v| v.is_empty())
         || !provenance
             .get("generatedAt")
             .and_then(Value::as_str)
@@ -783,7 +782,7 @@ fn validate_result_envelope(result: &Value) -> Result<(), String> {
     for key in ["provider", "model"] {
         if provenance
             .get(key)
-            .is_some_and(|v| !v.as_str().is_some_and(|v| !v.is_empty()))
+            .is_some_and(|v| v.as_str().is_none_or(|v| v.is_empty()))
         {
             return Err(format!("result provenance {key} is invalid"));
         }

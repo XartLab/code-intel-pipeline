@@ -294,9 +294,8 @@ fn validate_native(native: &Value) -> Result<(), String> {
     let failure = &native["nativeFailure"];
     if native["status"] == "crashed" {
         if failure["kind"] != "provider_unavailable"
-            || !failure["message"]
-                .as_str()
-                .is_some_and(|message| !message.is_empty())
+            || failure["message"]
+                .as_str().is_none_or(|message| message.is_empty())
             || failure.as_object().is_none_or(|object| object.len() != 2)
             || native["authoritativeRules"]
                 .as_array()

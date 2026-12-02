@@ -467,9 +467,8 @@ fn validate_index_diagnostic(value: &Value) -> Result<(), IndexError> {
             "diagnostic classification is invalid".into(),
         ));
     }
-    if !value["reason"]
-        .as_str()
-        .is_some_and(|reason| !reason.trim().is_empty())
+    if value["reason"]
+        .as_str().is_none_or(|reason| reason.trim().is_empty())
     {
         return Err(IndexError::Contract("diagnostic reason is invalid".into()));
     }

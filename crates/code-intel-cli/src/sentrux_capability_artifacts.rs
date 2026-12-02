@@ -537,12 +537,7 @@ fn observation_command(observation: &Value) -> Option<SentruxCommand> {
     let output_summary = command
         .get("outputSummary")
         .unwrap_or(&Value::Null)
-        .as_object()
-        .and_then(|summary| {
-            Some(super::sentrux_command::OutputSummary::from_metadata(
-                summary,
-            ))
-        })
+        .as_object().map(super::sentrux_command::OutputSummary::from_metadata)
         .unwrap_or_else(|| {
             super::sentrux_command::OutputSummary::from_bytes(stdout.as_bytes(), stderr.as_bytes())
         });

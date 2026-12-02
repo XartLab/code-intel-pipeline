@@ -15,8 +15,8 @@ pub(crate) fn load_catalog() -> Result<method_catalog::MethodCatalog, AdapterErr
         .map_err(|error| AdapterError::Unavailable(error.to_string()))
 }
 
-pub(crate) fn section_refs<'a>(
-    candidate: &'a Value,
+pub(crate) fn section_refs(
+    candidate: &Value,
     field: &str,
 ) -> Result<Vec<String>, AdapterError> {
     value_refs(candidate[field].get("evidenceRefs"))

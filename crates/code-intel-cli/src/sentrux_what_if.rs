@@ -718,7 +718,7 @@ mod tests {
         assert_eq!(doc["tool"], "what_if");
         assert_eq!(doc["scenarios"].as_array().unwrap().len(), 8);
         assert_eq!(doc["thresholds"]["max_cc"], 1);
-        assert_eq!(doc["summary"]["failing"].as_i64().unwrap() >= 1, true);
+        assert!(doc["summary"]["failing"].as_i64().unwrap() >= 1);
         let pollution_scenario = doc["scenarios"]
             .as_array()
             .unwrap()

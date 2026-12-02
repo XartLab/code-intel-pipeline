@@ -35,7 +35,6 @@ use paths::display;
 // same OS/`CODE_INTEL_DATA_ROOT` switch this probe already ported from
 // `Get-CodeIntelDataRoot` in `code-intel-platform.psm1`, instead of a third
 // independent copy of that logic.
-pub(crate) use paths::{data_root, home_directory, resolve_platform};
 
 /// Marker the doctor capability adapter matches on. Kept as a constant so the
 /// probe and the adapter's contract check cannot drift.

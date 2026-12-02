@@ -1318,7 +1318,7 @@ fn crate_use_segments(content: &str) -> BTreeSet<String> {
             continue;
         };
         if let Some(list) = rest.strip_prefix('{') {
-            for entry in list.trim_end_matches(|c| matches!(c, '}' | ';')).split(',') {
+            for entry in list.trim_end_matches(['}', ';']).split(',') {
                 if let Some(segment) = first_segment(entry.trim()) {
                     segments.insert(segment);
                 }

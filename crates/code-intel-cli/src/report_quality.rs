@@ -116,10 +116,9 @@ fn assess_plan_verification(machine: &Value) -> (bool, Vec<String>) {
     }
 
     let mut evidence = Vec::new();
-    if !plan
+    if plan
         .pointer("/primary_target/file")
-        .and_then(Value::as_str)
-        .is_some_and(|file| !file.is_empty())
+        .and_then(Value::as_str).is_none_or(|file| file.is_empty())
     {
         evidence.push("planned surgery has no primary target".into());
     }

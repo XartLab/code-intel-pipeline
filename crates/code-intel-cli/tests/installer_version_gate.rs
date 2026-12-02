@@ -382,7 +382,8 @@ fn a_version_shaped_number_in_a_banner_does_not_win_the_match() {
 fn a_probe_that_ran_but_read_nothing_is_unknown_not_a_match() {
     // The gate exists to surface exactly this state; treating it as a match
     // would restore the presence-only behaviour it replaces.
-    for tag in ["parse-unparseable"] {
+    {
+        let tag = "parse-unparseable";
         assert_eq!(
             scenario(tag)["refused"],
             false,

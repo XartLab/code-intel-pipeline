@@ -215,7 +215,7 @@ fn validate_request_shape(request: &Value) -> Result<(), String> {
         "freshness policy",
     )?;
     if policy["evaluatedAt"].as_u64().is_none()
-        || !policy["maxAgeSeconds"].as_u64().is_some_and(|n| n > 0)
+        || policy["maxAgeSeconds"].as_u64().is_none_or(|n| n <= 0)
     {
         return Err("freshness policy is invalid".to_string());
     }
@@ -283,7 +283,7 @@ fn validate_request_shape(request: &Value) -> Result<(), String> {
     if kind == "process_failure" {
         return Err("process failure output is not admissible evidence".to_string());
     }
-    if kind != "none" && !failure["message"].as_str().is_some_and(|s| !s.is_empty()) {
+    if kind != "none" && failure["message"].as_str().is_none_or(|s| s.is_empty()) {
         return Err("non-none failure requires a message".to_string());
     }
     if kind == "none" && fields.len() != 1 {
@@ -326,7 +326,7 @@ fn validate_source(v: &Value) -> Result<(), String> {
         return Err("source requires exactly one of revision or endpoint identity".to_string());
     }
     if o.values()
-        .any(|x| !x.as_str().is_some_and(|s| !s.is_empty()))
+        .any(|x| x.as_str().is_none_or(|s| s.is_empty()))
     {
         return Err("source identity is invalid".to_string());
     }

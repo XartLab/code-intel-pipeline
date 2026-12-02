@@ -147,9 +147,9 @@ where
 }
 
 pub(crate) fn run_to_completion_with_estimator<E, F>(
-    mut coordinator: Coordinator,
+    coordinator: Coordinator,
     executor: &E,
-    mut budget: Budget,
+    budget: Budget,
     estimate: F,
 ) -> Result<BudgetedRun, CoordinatorError>
 where
@@ -386,7 +386,7 @@ mod tests {
 
     use crate::budget::Budget;
     use crate::dag_coordinator::{
-        Coordinator, CoordinatorErrorKind, DagSpec, Dispatch, DomainVerdict, EdgeSpec,
+        Coordinator, CoordinatorErrorKind, DagSpec, Dispatch, DomainVerdict,
         NodeExecutor, NodeOutcome, NodeSpec, RunOutcome,
     };
 

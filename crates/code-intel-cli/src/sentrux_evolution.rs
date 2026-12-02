@@ -243,8 +243,7 @@ fn bus_factor_entry(
 
 pub(super) fn as_array(value: &Value, key: &str) -> Vec<Value> {
     value[key]
-        .as_array()
-        .map(|items| items.clone())
+        .as_array().cloned()
         .unwrap_or_default()
 }
 

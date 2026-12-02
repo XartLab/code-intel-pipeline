@@ -55,7 +55,7 @@ fn snapshot_for(repo: &Path) -> Value {
     serde_json::from_slice::<Value>(&output.stdout).expect("snapshot JSON")["snapshot"].clone()
 }
 
-fn context_request(repo: &Path, out: &Path) -> Value {
+fn context_request(repo: &Path, _out: &Path) -> Value {
     json!({"schema": REQUEST_SCHEMA, "capability": CAPABILITY, "implementation": implementation(), "contractVersion": 1, "snapshot": snapshot_for(repo), "options": {"repoPath": repo, "mode": "context"}, "inputs": [], "effectPolicy": {"allowedEffects": ["repo_read", "local_write"]}})
 }
 
@@ -63,7 +63,7 @@ fn artifact_ref(path: &Path, schema: &str, kind: &str, snapshot: &Value) -> Valu
     json!({"schema":"code-intel-artifact-ref.v1","artifactSchema":schema,"type":kind,"path":path.file_name().unwrap().to_string_lossy(),"sha256":sha256::sha256(path),"consumedSnapshotIdentity":snapshot["identity"]})
 }
 
-fn validate_request(repo: &Path, context: &Path, candidate: &Path, out: &Path) -> Value {
+fn validate_request(repo: &Path, context: &Path, candidate: &Path, _out: &Path) -> Value {
     let snapshot = snapshot_for(repo);
     json!({"schema": REQUEST_SCHEMA, "capability": CAPABILITY, "implementation": implementation(), "contractVersion": 1, "snapshot": snapshot, "options": {"repoPath": repo, "mode": "validate"}, "inputs": [artifact_ref(context, "code-intel-design-context.v1", "design.context", &snapshot), artifact_ref(candidate, "code-intel-design-proposal-candidate.v1", "design.proposal-candidate", &snapshot)], "effectPolicy": {"allowedEffects": ["repo_read", "local_write"]}})
 }
