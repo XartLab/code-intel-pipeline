@@ -12,7 +12,6 @@
 //! Query methods allow dispatch stages to check feasibility (`estimate_ok`),
 //! record actual consumption (`consume`), and query terminal state (`exceeded`).
 
-use std::time::Duration;
 
 /// Default wall-clock time budget (in seconds).
 /// Set to 5 minutes — wide enough not to constrain routine

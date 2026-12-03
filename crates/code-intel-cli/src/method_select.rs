@@ -282,9 +282,8 @@ fn validate_request(request: &Value) -> Result<(), SelectError> {
     if request["schema"] != "code-intel-method-selection-request.v1"
         || !digest(&request["snapshotIdentity"])
         || request["evaluatedAt"].as_u64().is_none()
-        || !request["maxEvidenceAgeSeconds"]
-            .as_u64()
-            .is_some_and(|value| value > 0)
+        || request["maxEvidenceAgeSeconds"]
+            .as_u64().is_none_or(|value| value <= 0)
         || !request["admissions"].is_array()
         || !request["facts"].is_array()
         || !request["evidenceGaps"].is_array()

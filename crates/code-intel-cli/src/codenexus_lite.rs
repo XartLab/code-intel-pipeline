@@ -298,10 +298,7 @@ fn file_digest(repo: &Path, relative: &str) -> Value {
     if !path.is_file() {
         return json!({ "exists": false, "loc": 0, "firstLines": [] });
     }
-    let content = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(_) => String::new(),
-    };
+    let content = fs::read_to_string(&path).unwrap_or_default();
     let loc = content.lines().count();
     let first_lines: Vec<String> = content.lines().take(12).map(str::to_string).collect();
     json!({

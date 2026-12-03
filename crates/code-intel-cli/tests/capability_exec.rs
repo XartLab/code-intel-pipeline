@@ -1694,7 +1694,7 @@ fn advisory_workflow_recommend_runs_through_a01_with_zero_effects() {
         envelope_proposal["confidence"].as_str(),
         Some("low" | "medium" | "high")
     ));
-    assert!(envelope_proposal["evidence"].as_array().unwrap().len() >= 1);
+    assert!(!envelope_proposal["evidence"].as_array().unwrap().is_empty());
     assert!(envelope_proposal["alternatives"].as_array().unwrap().len() >= 3);
     assert_eq!(envelope_proposal["effects"], json!([]));
     assert_eq!(

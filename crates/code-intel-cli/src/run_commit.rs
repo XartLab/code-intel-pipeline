@@ -522,9 +522,8 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
                     "domain-failed run node",
                 )?;
                 if node["verdict"] != "fail"
-                    || !node["diagnostic"]
-                        .as_str()
-                        .is_some_and(|text| !text.is_empty())
+                    || node["diagnostic"]
+                        .as_str().is_none_or(|text| text.is_empty())
                     || !node["artifacts"].is_array()
                 {
                     return Err("domain-failed run node is invalid".to_string());
@@ -532,9 +531,8 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
             }
             Some("timeout") => {
                 exact(node, &["status", "diagnostic"], "timeout run node")?;
-                if !node["diagnostic"]
-                    .as_str()
-                    .is_some_and(|text| !text.is_empty())
+                if node["diagnostic"]
+                    .as_str().is_none_or(|text| text.is_empty())
                 {
                     return Err("timeout run node is invalid".to_string());
                 }
@@ -548,9 +546,8 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
                 if !matches!(
                     node["failure"].as_str(),
                     Some("contract" | "unavailable" | "internal" | "io")
-                ) || !node["diagnostic"]
-                    .as_str()
-                    .is_some_and(|text| !text.is_empty())
+                ) || node["diagnostic"]
+                    .as_str().is_none_or(|text| text.is_empty())
                 {
                     return Err("process-failed run node is invalid".to_string());
                 }
@@ -567,7 +564,7 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
                 if blocked.is_empty()
                     || blocked
                         .iter()
-                        .any(|item| !item.as_str().is_some_and(|text| !text.is_empty()))
+                        .any(|item| item.as_str().is_none_or(|text| text.is_empty()))
                     || unique.len() != blocked.len()
                 {
                     return Err("blocked run node is invalid".to_string());
@@ -575,7 +572,7 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
             }
             Some("not_dispatched") => {
                 exact(node, &["status", "reason"], "not-dispatched run node")?;
-                if !node["reason"].as_str().is_some_and(|text| !text.is_empty()) {
+                if node["reason"].as_str().is_none_or(|text| text.is_empty()) {
                     return Err("not-dispatched run node is invalid".to_string());
                 }
             }
@@ -588,7 +585,7 @@ fn validate_run_manifest(value: &Value) -> Result<(), String> {
                     &["status", "reason", "actualBytes", "byteLimit"],
                     "skipped-oversize run node",
                 )?;
-                if !node["reason"].as_str().is_some_and(|text| !text.is_empty())
+                if node["reason"].as_str().is_none_or(|text| text.is_empty())
                     || node["actualBytes"].as_u64().is_none()
                     || node["byteLimit"].as_u64().is_none()
                 {
@@ -644,7 +641,7 @@ fn validate_run_budget(value: Value) -> Result<(), String> {
     }
     let skipped = oversize["skippedNodes"]
         .as_array()
-        .ok_or_else(|| "run budget oversize skippedNodes must be an array")?;
+        .ok_or("run budget oversize skippedNodes must be an array")?;
     for entry in skipped {
         exact(
             entry,
@@ -880,9 +877,8 @@ fn interrupt_after_promotion(
     phase: PublicationPhase,
     final_path: &Path,
 ) -> Result<(), CommitError> {
-    interrupt(options, phase).map_err(|error| {
+    interrupt(options, phase).inspect_err(|_error| {
         debug_assert!(final_path.is_dir());
-        error
     })
 }
 

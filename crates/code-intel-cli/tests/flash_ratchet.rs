@@ -142,7 +142,7 @@ fn write_input(root: &Path, name: &str, body: &Value, schema: &str, artifact_typ
     })
 }
 
-fn request(root: &Path, inputs: Vec<Value>) -> Value {
+fn request(_root: &Path, inputs: Vec<Value>) -> Value {
     let registry: Value = serde_json::from_slice(
         &fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../orchestration/integrations.json"),

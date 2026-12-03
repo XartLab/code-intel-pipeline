@@ -7,7 +7,6 @@ mod common;
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 const ROOT_CAUSES: [&str; 5] = [
     "modularity",

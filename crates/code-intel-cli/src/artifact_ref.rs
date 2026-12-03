@@ -695,12 +695,10 @@ fn validate_sentrux_capability_artifact(bytes: &[u8]) -> Result<(), String> {
         || !value["capabilityId"]
             .as_str()
             .is_some_and(|id| !id.is_empty() && id.starts_with("sentrux."))
-        || !value["operation"]
-            .as_str()
-            .is_some_and(|operation| !operation.is_empty())
-        || !value["runId"]
-            .as_str()
-            .is_some_and(|run_id| !run_id.is_empty())
+        || value["operation"]
+            .as_str().is_none_or(|operation| operation.is_empty())
+        || value["runId"]
+            .as_str().is_none_or(|run_id| run_id.is_empty())
         || !value["snapshotIdentity"].as_str().is_some_and(valid_digest)
         || !value["provider"].is_object()
         || !matches!(
@@ -745,12 +743,10 @@ fn validate_retirement_manifest(bytes: &[u8]) -> Result<(), String> {
         "retirement manifest",
     )?;
     if value["schema"] != "code-intel-compatibility-retirement-manifest.v1"
-        || !value["snapshotIdentity"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
-        || !value["retirementId"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        || value["snapshotIdentity"]
+            .as_str().is_none_or(|v| v.is_empty())
+        || value["retirementId"]
+            .as_str().is_none_or(|v| v.is_empty())
         || !value["approvalSubject"].is_object()
         || !value["independentApproval"].is_object()
     {
@@ -815,12 +811,10 @@ fn validate_retirement_manifest(bytes: &[u8]) -> Result<(), String> {
     )?;
     if subject["lineReductionEvidence"] != false
         || !subject["replacement"]["dependencies"].is_array()
-        || !subject["dependencyStates"]
-            .as_array()
-            .is_some_and(|v| !v.is_empty())
-        || !subject["rollback"]["command"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        || subject["dependencyStates"]
+            .as_array().is_none_or(|v| v.is_empty())
+        || subject["rollback"]["command"]
+            .as_str().is_none_or(|v| v.is_empty())
     {
         return Err("retirement approval subject is invalid".into());
     }
@@ -860,10 +854,9 @@ fn validate_retirement_evidence_ref(value: &Value) -> Result<(), String> {
     if value["schema"] != "code-intel-artifact-ref.v1"
         || value["artifactSchema"] != "code-intel-compatibility-retirement-evidence.v1"
         || value["type"] != "compatibility.retirement-evidence"
-        || !value["path"].as_str().is_some_and(|v| !v.is_empty())
-        || !value["consumedSnapshotIdentity"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        || value["path"].as_str().is_none_or(|v| v.is_empty())
+        || value["consumedSnapshotIdentity"]
+            .as_str().is_none_or(|v| v.is_empty())
         || !value["sha256"]
             .as_str()
             .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -913,7 +906,7 @@ fn validate_retirement_evidence(bytes: &[u8]) -> Result<(), String> {
             "replacementCapabilityId",
         ]
         .iter()
-        .any(|field| !value[field].as_str().is_some_and(|v| !v.is_empty()))
+        .any(|field| value[field].as_str().is_none_or(|v| v.is_empty()))
     {
         return Err("retirement evidence contract is invalid".into());
     }
@@ -1005,16 +998,14 @@ fn validate_retirement_ticket_template(bytes: &[u8]) -> Result<(), String> {
         return Err("retirement ticket template contract is invalid".into());
     }
     for key in ["capabilityId", "branchId", "callPath"] {
-        if !value["legacyBranch"][key]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        if value["legacyBranch"][key]
+            .as_str().is_none_or(|v| v.is_empty())
         {
             return Err("retirement ticket legacy branch is invalid".into());
         }
     }
-    if !value["replacement"]["capabilityId"]
-        .as_str()
-        .is_some_and(|v| !v.is_empty())
+    if value["replacement"]["capabilityId"]
+        .as_str().is_none_or(|v| v.is_empty())
         || !closed_unique_strings(&value["replacement"]["dependencies"], false)
         || !closed_unique_strings(&value["affectedFiles"], true)
     {
@@ -1084,10 +1075,9 @@ fn validate_ticket_ref(value: &Value, schema: &str, kind: &str) -> Result<(), St
     if value["schema"] != "code-intel-artifact-ref.v1"
         || value["artifactSchema"] != schema
         || value["type"] != kind
-        || !value["path"].as_str().is_some_and(|v| !v.is_empty())
-        || !value["consumedSnapshotIdentity"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        || value["path"].as_str().is_none_or(|v| v.is_empty())
+        || value["consumedSnapshotIdentity"]
+            .as_str().is_none_or(|v| v.is_empty())
         || !value["sha256"]
             .as_str()
             .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -1142,7 +1132,7 @@ pub(crate) fn validate_retirement_deletion_diff_value(value: &Value) -> Result<(
             "summary",
         ]
         .iter()
-        .any(|key| !value[key].as_str().is_some_and(|v| !v.is_empty()))
+        .any(|key| value[key].as_str().is_none_or(|v| v.is_empty()))
         || value["deletionsOnly"] != true
     {
         return Err("retirement deletion diff contract is invalid".into());
@@ -1599,9 +1589,8 @@ fn validate_claim_provenance(value: &Value, label: &str) -> Result<(), String> {
             &["artifactType", "artifactSha256", "jsonPointer"],
             &format!("{label} provenance entry"),
         )?;
-        if !entry["artifactType"]
-            .as_str()
-            .is_some_and(|value| !value.is_empty())
+        if entry["artifactType"]
+            .as_str().is_none_or(|value| value.is_empty())
             || !entry["artifactSha256"].as_str().is_some_and(valid_digest)
             || !entry["jsonPointer"]
                 .as_str()
@@ -2622,9 +2611,8 @@ fn validate_anchor_verification(bytes: &[u8]) -> Result<(), String> {
                     approximate += 1;
                 }
                 Some("dropped") => {
-                    if !anchor["reason"]
-                        .as_str()
-                        .is_some_and(|reason| !reason.is_empty())
+                    if anchor["reason"]
+                        .as_str().is_none_or(|reason| reason.is_empty())
                     {
                         return Err("a \"dropped\" anchor is missing a reason".into());
                     }
@@ -2911,9 +2899,8 @@ pub(crate) fn validate_decision_record_schema(bytes: &[u8]) -> Result<(), String
         || !value["evidenceBinding"]["digest"]
             .as_str()
             .is_some_and(valid_digest)
-        || !value["evidenceBinding"]["refs"]
-            .as_array()
-            .is_some_and(|refs| !refs.is_empty())
+        || value["evidenceBinding"]["refs"]
+            .as_array().is_none_or(|refs| refs.is_empty())
     {
         return Err("decision record evidenceBinding fields are invalid".to_string());
     }
@@ -3068,13 +3055,13 @@ fn validate_workflow_recommendation(bytes: &[u8]) -> Result<(), String> {
             value["confidence"].as_str(),
             Some("low" | "medium" | "high")
         )
-        || value["evidence"].as_array().map_or(true, Vec::is_empty)
+        || value["evidence"].as_array().is_none_or(Vec::is_empty)
         || value["alternatives"]
             .as_array()
-            .map_or(true, |items| items.len() < 3)
+            .is_none_or(|items| items.len() < 3)
         || value["effects"]
             .as_array()
-            .map_or(true, |items| !items.is_empty())
+            .is_none_or(|items| !items.is_empty())
         || value
             .pointer("/provenance/capabilityId")
             .and_then(Value::as_str)
@@ -3118,7 +3105,7 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
         || value.pointer("/bootstrap/authority") != Some(&Value::String("observation_only".into()))
         || value["engineeringFacts"]
             .as_array()
-            .map_or(true, |facts| !facts.is_empty())
+            .is_none_or(|facts| !facts.is_empty())
     {
         return Err("doctor observation top-level contract is invalid".into());
     }
@@ -3278,12 +3265,10 @@ fn validate_survival_scan(bytes: &[u8]) -> Result<(), String> {
     }
     if value["providerDiagnosis"]["status"] != "provider_unavailable"
         || value["providerDiagnosis"]["domainVerdict"] != "unknown"
-        || !value["limitations"]
-            .as_array()
-            .is_some_and(|items| items.len() >= 2)
-        || !value["engineeringFacts"]
-            .as_array()
-            .is_some_and(|items| items.len() == 3)
+        || value["limitations"]
+            .as_array().is_none_or(|items| items.len() < 2)
+        || value["engineeringFacts"]
+            .as_array().is_none_or(|items| items.len() != 3)
     {
         return Err("survival scan reduced-evidence boundary is invalid".into());
     }
@@ -3314,7 +3299,7 @@ fn validate_repository_snapshot_identity(value: &Value) -> Result<(), String> {
     let scope = value["scope"].as_array();
     if !value["identity"].as_str().is_some_and(valid_digest)
         || !repo_identity_valid
-        || !value["head"].as_str().is_some_and(|head| !head.is_empty())
+        || value["head"].as_str().is_none_or(|head| head.is_empty())
         || !matches!(
             value["workingTreePolicy"].as_str(),
             Some("head_only" | "explicit_overlay")

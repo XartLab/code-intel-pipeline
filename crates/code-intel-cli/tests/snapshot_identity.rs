@@ -464,7 +464,7 @@ fn shallow_lineage_is_rejected_and_symlink_target_is_hashed_without_following() 
     fs::write(repo.join("docs/readme.md"), "second").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "--quiet", "-m", "second"]);
-    let shallow = fixture.0.join("shallow");
+    let _shallow = fixture.0.join("shallow");
     // Build a shallow repository without git's file:// clone: on Windows,
     // file:// URLs fail under an 8.3 short temp name (e.g. `ADMINI~1` — git
     // parses `file:///C:/...` as a relative `/C:/...` and reports "does not

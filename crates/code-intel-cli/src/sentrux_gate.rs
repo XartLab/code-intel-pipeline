@@ -257,10 +257,7 @@ pub(crate) fn expect_check_ran(repo: &Path) -> EngineRun {
 }
 
 fn baseline_save_instruction(repo: &Path, baseline_path: &Path) -> String {
-    let operation = (baseline_path.file_name().and_then(|name| name.to_str())
-        == Some("native-session-baseline.json"))
-    .then_some("session_save")
-    .unwrap_or("save_baseline");
+    let operation = if baseline_path.file_name().and_then(|name| name.to_str()) == Some("native-session-baseline.json") { "session_save" } else { "save_baseline" };
     format!(
         "code-intel sentrux --operation {operation} --repo {}",
         repo.display()
@@ -296,7 +293,7 @@ fn run_gate_at(repo: &Path, save: bool, baseline_path: &Path) -> Result<EngineRu
         let mut bytes = serde_json::to_vec_pretty(&baseline)
             .map_err(|error| format!("serialize baseline: {error}"))?;
         bytes.push(b'\n');
-        fs::write(&baseline_path, bytes)
+        fs::write(baseline_path, bytes)
             .map_err(|error| format!("write {}: {error}", baseline_path.display()))?;
         let mut out = String::new();
         resolve_header(&mut out, &metrics);
@@ -325,7 +322,7 @@ fn run_gate_at(repo: &Path, save: bool, baseline_path: &Path) -> Result<EngineRu
             governed: false,
         });
     }
-    let raw = fs::read(&baseline_path)
+    let raw = fs::read(baseline_path)
         .map_err(|error| format!("read {}: {error}", baseline_path.display()))?;
     let baseline: Value = serde_json::from_slice(&raw)
         .map_err(|error| format!("parse {}: {error}", baseline_path.display()))?;
@@ -1451,7 +1448,7 @@ fn crate_use_segments(content: &str) -> BTreeSet<String> {
             continue;
         };
         if let Some(list) = rest.strip_prefix('{') {
-            for entry in list.trim_end_matches(|c| matches!(c, '}' | ';')).split(',') {
+            for entry in list.trim_end_matches(['}', ';']).split(',') {
                 if let Some(segment) = first_segment(entry.trim()) {
                     segments.insert(segment);
                 }

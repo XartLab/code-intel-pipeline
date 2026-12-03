@@ -102,24 +102,6 @@ pub(super) fn evolution_json(repo: &Path) -> Result<Value, String> {
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn history_capabilities_are_auditable_without_git_history() {
-        let repo = std::path::Path::new("this-path-does-not-contain-a-git-checkout");
-        let stats =
-            super::git_stats_json(repo).expect("missing git history is a valid lite result");
-        let evolution =
-            super::evolution_json(repo).expect("missing git history is a valid lite result");
-
-        assert_eq!(stats["status"], "unavailable");
-        assert_eq!(stats["commitCount"], 0);
-        assert_eq!(evolution["status"], "unavailable");
-        assert_eq!(evolution["windowCommits"], 0);
-        assert_eq!(evolution["trend"], "unknown");
-    }
-}
-
 pub(super) fn test_gaps_json(repo: &Path) -> Result<Value, String> {
     let mut source_files = 0_u64;
     let mut test_files = 0_u64;
@@ -173,4 +155,22 @@ pub(super) fn test_gaps_json(repo: &Path) -> Result<Value, String> {
         "gapStatus":if test_files == 0 { "unknown" } else { "inventory_only" },
         "limitations":["This lite fallback inventories test files; it does not prove symbol-level test coverage."]
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn history_capabilities_are_auditable_without_git_history() {
+        let repo = std::path::Path::new("this-path-does-not-contain-a-git-checkout");
+        let stats =
+            super::git_stats_json(repo).expect("missing git history is a valid lite result");
+        let evolution =
+            super::evolution_json(repo).expect("missing git history is a valid lite result");
+
+        assert_eq!(stats["status"], "unavailable");
+        assert_eq!(stats["commitCount"], 0);
+        assert_eq!(evolution["status"], "unavailable");
+        assert_eq!(evolution["windowCommits"], 0);
+        assert_eq!(evolution["trend"], "unknown");
+    }
 }

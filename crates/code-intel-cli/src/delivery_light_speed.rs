@@ -23,7 +23,7 @@ pub(crate) fn execute(
 ) -> Result<AdapterOutput, AdapterError> {
     if request["options"]
         .as_object()
-        .map_or(true, |options| !options.is_empty())
+        .is_none_or(|options| !options.is_empty())
     {
         return Err(AdapterError::InvalidOptions(
             "delivery.light-speed-measure accepts no options".into(),
