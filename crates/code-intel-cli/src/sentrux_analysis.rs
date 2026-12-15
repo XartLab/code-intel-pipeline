@@ -814,14 +814,9 @@ fn powershell_targets(source: &str, content: &str, files: &[String]) -> Vec<Stri
         let trimmed = line.trim_start();
         let expr = if let Some(rest) = trimmed.strip_prefix(". ") {
             Some(leading_ps1_expr(rest.trim_start()))
-        } else if let Some(rest) = trimmed
+        } else { trimmed
             .strip_prefix("Import-Module ")
-            .or_else(|| trimmed.strip_prefix("import-module "))
-        {
-            Some(leading_ps1_expr(rest.trim_start()))
-        } else {
-            None
-        };
+            .or_else(|| trimmed.strip_prefix("import-module ")).map(|rest| leading_ps1_expr(rest.trim_start())) };
         let Some(expr) = expr else {
             continue;
         };

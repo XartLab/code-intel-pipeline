@@ -24,12 +24,11 @@ mod injection;
 mod registry;
 mod resolve;
 
-pub use host::{discover_git_host_overrides, load_git_host_overrides, HostOverride, HostType};
+pub use host::{discover_git_host_overrides, load_git_host_overrides};
 pub use injection::{build_remote_link_injection_script, REMOTE_LINKS_ROUTE};
 pub use registry::{
-    default_registry_path, git_remote_origin, warm_up_from_upstream, GitRemoteRegistry,
+    default_registry_path, warm_up_from_upstream, GitRemoteRegistry,
 };
-pub use resolve::{normalize_local_path, resolve_remote, RemoteInfo};
 
 #[cfg(test)]
 mod tests;

@@ -1083,7 +1083,7 @@ impl WorktreeSourceVerifier {
 
         let tracked = repository_git(&self.repo)
             .args(["ls-files", "--error-unmatch", "--"])
-            .arg(&relative)
+            .arg(relative)
             .output()
             .map_err(|error| format!("cannot inspect repository source {relative}: {error}"))?;
         if !tracked.status.success() {
@@ -1092,7 +1092,7 @@ impl WorktreeSourceVerifier {
                 String::from_utf8_lossy(&tracked.stderr)
             ));
         }
-        if fs::symlink_metadata(self.repo.join(&relative)).is_err() {
+        if fs::symlink_metadata(self.repo.join(relative)).is_err() {
             return Err(format!(
                 "repository source does not exist in the worktree: {relative}"
             ));
@@ -1124,7 +1124,7 @@ impl WorktreeSourceVerifier {
         let added = scratch
             .command(&self.repo)
             .args(["add", "-f", "--"])
-            .arg(&relative)
+            .arg(relative)
             .output()
             .map_err(|error| format!("cannot apply Git clean conversion to {relative}: {error}"))?;
         if !added.status.success() {

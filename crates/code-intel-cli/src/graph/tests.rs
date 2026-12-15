@@ -26,9 +26,8 @@ fn builds_graph_from_local_sources() {
         .as_secs();
     for (key, value) in graph.as_object().unwrap() {
         assert!(
-            !value
-                .as_u64()
-                .is_some_and(|seconds| seconds.abs_diff(now) < 86_400),
+            value
+                .as_u64().is_none_or(|seconds| seconds.abs_diff(now) >= 86_400),
             "graph document field {key} carries a wall clock"
         );
     }

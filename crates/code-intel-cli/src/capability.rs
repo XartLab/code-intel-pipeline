@@ -13,8 +13,8 @@ use crate::artifact_ref::{self, VerifiedArtifact};
 #[path = "content_contract.rs"]
 mod content_contract;
 pub(crate) use content_contract::{
-    is_digest, is_run_identity, reject_duplicate_json_keys, require_exact_keys, sha256_hex,
-    validate_artifact_ref_shape, Sha256, MAX_JSON_BYTES,
+    is_digest, reject_duplicate_json_keys, require_exact_keys, sha256_hex,
+    validate_artifact_ref_shape, MAX_JSON_BYTES,
 };
 
 const ZERO_DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -766,10 +766,9 @@ fn validate_result_envelope(result: &Value) -> Result<(), String> {
     if provenance.keys().any(|key| !allowed.contains(key.as_str())) {
         return Err("result provenance contains an unknown field".to_string());
     }
-    if !provenance
+    if provenance
         .get("attemptId")
-        .and_then(Value::as_str)
-        .is_some_and(|v| !v.is_empty())
+        .and_then(Value::as_str).is_none_or(|v| v.is_empty())
         || !provenance
             .get("generatedAt")
             .and_then(Value::as_str)
@@ -780,7 +779,7 @@ fn validate_result_envelope(result: &Value) -> Result<(), String> {
     for key in ["provider", "model"] {
         if provenance
             .get(key)
-            .is_some_and(|v| !v.as_str().is_some_and(|v| !v.is_empty()))
+            .is_some_and(|v| v.as_str().is_none_or(|v| v.is_empty()))
         {
             return Err(format!("result provenance {key} is invalid"));
         }

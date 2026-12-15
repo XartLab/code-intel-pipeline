@@ -239,18 +239,18 @@ fn validate_proposal(value: &Value) -> Result<(), AdapterError> {
             value["confidence"].as_str(),
             Some("low" | "medium" | "high")
         )
-        || value["evidence"].as_array().map_or(true, Vec::is_empty)
-        || value["alternatives"].as_array().map_or(true, |items| {
+        || value["evidence"].as_array().is_none_or(Vec::is_empty)
+        || value["alternatives"].as_array().is_none_or(|items| {
             items.len() < 3
                 || items.iter().any(|item| {
                     item["candidate"]
                         .as_str()
-                        .map_or(true, |candidate| candidate.is_empty())
+                        .is_none_or(|candidate| candidate.is_empty())
                 })
         })
         || value["effects"]
             .as_array()
-            .map_or(true, |items| !items.is_empty())
+            .is_none_or(|items| !items.is_empty())
         || value
             .pointer("/provenance/capabilityId")
             .and_then(Value::as_str)

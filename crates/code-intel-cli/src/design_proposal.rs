@@ -6,9 +6,6 @@ use super::{publish_named, AdapterArtifact, AdapterError, AdapterOutput};
 use crate::adapter_contract::AdapterDomainVerdict;
 use crate::artifact_ref::design_proposal_contract;
 use crate::artifact_ref::VerifiedArtifact;
-pub(crate) use design_proposal_contract::{
-    validate_candidate_payload, validate_context_payload, validate_proposal_payload,
-};
 
 const CONTEXT_SCHEMA: &str = "code-intel-design-context.v1";
 const CANDIDATE_SCHEMA: &str = "code-intel-design-proposal-candidate.v1";

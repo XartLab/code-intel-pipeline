@@ -20,7 +20,7 @@ pub(crate) fn execute(
 ) -> Result<AdapterOutput, AdapterError> {
     if request["options"]
         .as_object()
-        .map_or(true, |options| !options.is_empty())
+        .is_none_or(|options| !options.is_empty())
     {
         return Err(AdapterError::InvalidOptions(
             "project.orientation-benchmark accepts no options".into(),
@@ -675,7 +675,7 @@ fn validate_observation_header(value: &Value) -> Result<(), AdapterError> {
     Ok(())
 }
 
-fn claim_nodes<'a>(orientation: &'a Value) -> Result<Vec<&'a Value>, AdapterError> {
+fn claim_nodes(orientation: &Value) -> Result<Vec<&Value>, AdapterError> {
     let mut claims = vec![
         &orientation["identity"],
         &orientation["purpose"],

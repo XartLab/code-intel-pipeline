@@ -378,9 +378,8 @@ fn artifact_ref(value: &Value, schema: &str, kind: &str) -> Result<(), String> {
         || !value["path"]
             .as_str()
             .is_some_and(|v| !v.is_empty() && !v.contains('\\'))
-        || !value["consumedSnapshotIdentity"]
-            .as_str()
-            .is_some_and(|v| !v.is_empty())
+        || value["consumedSnapshotIdentity"]
+            .as_str().is_none_or(|v| v.is_empty())
         || !value["sha256"]
             .as_str()
             .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))

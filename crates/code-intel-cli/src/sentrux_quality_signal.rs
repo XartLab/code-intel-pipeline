@@ -457,9 +457,7 @@ pub(crate) fn import_target_candidate(line: &str) -> Option<String> {
     let candidate = candidate.trim();
     let last_word = candidate.split_whitespace().last()?;
     let last_segment = last_word
-        .split(&['.', ':', '/'][..])
-        .filter(|segment| !segment.is_empty())
-        .next_back()?;
+        .split(&['.', ':', '/'][..]).rfind(|segment| !segment.is_empty())?;
     if last_segment
         .chars()
         .all(|c| c.is_alphanumeric() || c == '_')
