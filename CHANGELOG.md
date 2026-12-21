@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`code-intel ci secret-guard|release-tag|verify-inventory`**（[#541](https://github.com/XartLab/code-intel-pipeline/issues/541)，DR-0019）：把 `.github/scripts/ci.py` 的三个纯逻辑检查移植到 Rust，带二进制级测试。workflow 仍调用 Python，切换随后单独做（需先定各 job 的可信二进制来源）。
 - **`configs-v*` 配置基线发布合同**（[#389](https://github.com/XartLab/code-intel-pipeline/issues/389)）：新增与二进制发行（`v*`）平行的配置发布线，认证 `orchestration/`、`templates/`、`overlays/`、`skills/`、`pipeline.config*.json`。资产为配置包、`code-intel-configs-manifest.v1` 清单（producer commit、包内逐文件 sha256、额外资产摘要）、SHA-256 sidecar、纯标准库的干净环境校验器 `scripts/verify_configs_release.py`，以及 acceptance 报告。`.github/workflows/configs-release.yml` 在 main 上 `configs/version.json` 变更即发布：构建 → `configs-acceptance` → **草稿**发布 → 空目录下载并校验 → 转正，校验失败不会留下公开 release；上传不使用 `--clobber`。兼容区间 `>= 0.7.2-beta.7, < 0.8.0`（SemVer 优先级）声明该基线要求包含 #123 修复的二进制，区间外 fail closed 并给出可定位诊断；发布时没有任何已发布二进制满足该区间，配置包本身不修复旧二进制。
 
 ### Removed

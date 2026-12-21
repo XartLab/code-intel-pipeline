@@ -21,6 +21,7 @@ mod capability_inventory;
 mod change_agenda;
 mod change_impact;
 mod change_risk;
+mod ci_checks;
 mod cli;
 mod codegraph_provider;
 mod codenexus_adapter;

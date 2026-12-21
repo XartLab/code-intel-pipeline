@@ -5,10 +5,11 @@ use serde_json::{json, Value};
 
 use crate::{
     admissibility, artifact_index, audit_report, change_agenda, change_impact, change_risk,
-    codenexus_generate, decision_port, decision_record, doctor_bootstrap, edit_apply, edit_impact,
-    evidence_query, friction_log, hardcoded_paths, invocation_identity, mcp_serve, model_channels,
-    perf_optimize, ponytail_gate, providers, repin, repowise_hooks, repowise_version, run_cli,
-    run_commit, sentrux_quality_projection, session_evidence, snapshot, survival_scan, verify,
+    ci_checks, codenexus_generate, decision_port, decision_record, doctor_bootstrap, edit_apply,
+    edit_impact, evidence_query, friction_log, hardcoded_paths, invocation_identity, mcp_serve,
+    model_channels, perf_optimize, ponytail_gate, providers, repin, repowise_hooks,
+    repowise_version, run_cli, run_commit, sentrux_quality_projection, session_evidence, snapshot,
+    survival_scan, verify,
 };
 
 use super::legacy::{
@@ -67,6 +68,9 @@ enum CompatibilityRoute {
     DoctorBootstrap,
     Setup,
     LintHardcodedPaths,
+    CiSecretGuard,
+    CiReleaseTag,
+    CiVerifyInventory,
     ProviderRepowiseAdapt,
     ProviderSentruxAdapt,
     ProviderSessionAdapt,
@@ -615,6 +619,9 @@ fn execute_compatibility(command: CompatibilityCommand) -> i32 {
         CompatibilityRoute::DoctorBootstrap => doctor_bootstrap::run_raw(raw),
         CompatibilityRoute::Setup => crate::setup::run_raw(raw),
         CompatibilityRoute::LintHardcodedPaths => hardcoded_paths::run_raw(raw),
+        CompatibilityRoute::CiSecretGuard => ci_checks::run_secret_guard(raw),
+        CompatibilityRoute::CiReleaseTag => ci_checks::run_release_tag(raw),
+        CompatibilityRoute::CiVerifyInventory => ci_checks::run_verify_inventory(raw),
         CompatibilityRoute::ProviderRepowiseAdapt => providers::run_repowise_adapt_raw(raw),
         CompatibilityRoute::ProviderSentruxAdapt => providers::run_sentrux_adapt_raw(raw),
         CompatibilityRoute::ProviderSessionAdapt => session_evidence::run_raw(raw),
