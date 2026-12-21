@@ -92,7 +92,7 @@ jobs:
           ./target/release/code-intel change risk "origin/${{ github.base_ref }}..HEAD" --format json | tee risk.json
 
       - name: Upload risk report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: change-risk-report
           path: risk.json
@@ -282,7 +282,7 @@ jobs:
 
       - name: Upload Sentrux closure evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sentrux-pr-closure
           path: |
@@ -291,7 +291,7 @@ jobs:
 
       - name: Upload Quality Signal projection
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quality-signal-projection
           path: ${{ runner.temp }}/quality-signal-projection.json
