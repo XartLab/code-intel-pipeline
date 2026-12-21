@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 # A newer push to the same PR supersedes the running one; main pushes always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -39,6 +42,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ env.SOURCE_SHA }}
+
+      - name: Verify checkout identity
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -113,6 +122,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ env.SOURCE_SHA }}
+
+      - name: Verify checkout identity
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -150,6 +165,21 @@ jobs:
       - name: Rust check
         run: cargo check --locked
 
+      - name: Doctor schema and CLI contracts
+        run: cargo test -p code-intel --locked --test doctor_bootstrap_cli --test setup --test doctor_envelope --test artifact_ref --test schema_validator_agreement --test env_contract --test cli_head_parity
+
+      - name: Doctor built-in readiness rules
+        run: cargo test -p code-intel --locked --bin code-intel doctor_bootstrap::tests
+
+      - name: Doctor default launch isolation
+        run: cargo test -p code-intel --locked --test doctor_bootstrap_cli --test setup --test doctor_envelope
+
+      - name: Doctor failure, timeout and publication
+        run: cargo test -p code-intel --locked --test doctor_envelope --test run_execute_publication --test dag_run --test primary_entry
+
+      - name: Sentrux provider admission
+        run: cargo test -p code-intel --locked --test sentrux_adapter --test sentrux_gate_cli --test evidence_payload_determinism
+
       # #404: windows-build-test-package already runs this exact suite on
       # Windows, so that leg skips it.
       - name: Rust tests and core cross-contract gate
@@ -170,6 +200,11 @@ jobs:
 
       - name: Build Rust CLI
         run: cargo build -p code-intel --release --locked
+
+      - name: Verify declaration pins
+        run: |
+          target/release/code-intel repin --json > "$RUNNER_TEMP/repin.json"
+          python -c 'import json, sys; report = json.load(open(sys.argv[1], encoding="utf-8")); assert report["clean"] and not report["stalePins"] and not report["orphanedPins"]; print("repin: clean=true, no stale or orphaned pins")' "$RUNNER_TEMP/repin.json"
 
       # The optional Repowise provider is exercised once, on Linux.
       - name: Real Repowise public CLI smoke (isolated)
@@ -212,13 +247,11 @@ jobs:
         id: install
         run: python .github/scripts/ci.py install-package --zip "${{ steps.package.outputs.zip }}" --tag "$SMOKE_TAG" --report "$RUNNER_TEMP/bootstrap.json"
 
-      # --require-provider-conformance fails on a present but broken provider
-      # overlay; the installed topology is the only place one could appear.
-      - name: Doctor
-        run: code-intel doctor bootstrap --repo-path . --no-require-repowise --require-provider-conformance --json
-
       - name: Installed graph binary, PATH and CODE_INTEL_HOME
         run: python .github/scripts/ci.py installed-checks --report "$RUNNER_TEMP/bootstrap.json"
+
+      - name: Installed doctor and observation migration
+        run: python .github/scripts/doctor_migration.py --zip "${{ steps.package.outputs.zip }}" --tag "$SMOKE_TAG" --report "$RUNNER_TEMP/bootstrap.json"
 
       # #396: the extracted release, invoked by absolute path with only git
       # and rg on PATH, must pass doctor.
@@ -258,6 +291,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ env.SOURCE_SHA }}
 
       - name: Download non-publishing release dist artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -267,4 +301,4 @@ jobs:
           merge-multiple: true
 
       - name: Verify flat release inventory and real checksums
-        run: python3 .github/scripts/ci.py verify-inventory --dir dist --tag v0.0.0-smoketest --commit "$GITHUB_SHA"
+        run: python3 .github/scripts/ci.py verify-inventory --dir dist --tag v0.0.0-smoketest --commit "$SOURCE_SHA"
