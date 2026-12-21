@@ -29,6 +29,7 @@
   no production path, workflow, installer or doc may invoke or require PowerShell. Do not keep
   compatibility facades, forwarding shims, parity harnesses or rollback fixtures for `.ps1` code.
 - Implement production CLI, orchestration, artifact, policy, and provider-boundary work in Rust.
+- Python is being removed (DR-0019, #541). Do not add `.py` files, `requirements*.txt`, `setup-python` steps or `python` invocations; put CI, bootstrap, validation and eval work in Rust (`code-intel` subcommands or Rust tests). `eval/fixtures/**/*.py` are analysis inputs and stay.
 - MoonBit is an approved experimental language for small, isolated components. Keep experiments
   outside the production path until they prove artifact-contract parity, cross-platform builds,
   tests, and a measured advantage over the Rust implementation.
