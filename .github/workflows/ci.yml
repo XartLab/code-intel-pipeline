@@ -140,9 +140,6 @@ jobs:
           python tests/test_skill_package.py -v
           python tests/test_skill_attestation.py -v
 
-      - name: Secret pattern guard
-        if: runner.os == 'Linux'
-        run: python .github/scripts/ci.py secret-guard
 
       - name: Setup Rust
         run: |
@@ -153,6 +150,9 @@ jobs:
       # leg keeps its own entry.
       - name: Cache cargo registry and dependency builds
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Secret pattern guard
+        if: runner.os == 'Linux'
+        run: cargo run --locked --quiet -p code-intel -- ci secret-guard
 
       - name: Install pinned ripgrep and ast-grep
         run: |
@@ -282,7 +282,7 @@ jobs:
     # write token, provenance action, tag trigger, or release publication.
     needs: cross-platform-smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -293,6 +293,12 @@ jobs:
           fetch-depth: 0
           ref: ${{ env.SOURCE_SHA }}
 
+      - name: Setup Rust
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - name: Cache cargo registry and dependency builds
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Download non-publishing release dist artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -301,4 +307,4 @@ jobs:
           merge-multiple: true
 
       - name: Verify flat release inventory and real checksums
-        run: python3 .github/scripts/ci.py verify-inventory --dir dist --tag v0.0.0-smoketest --commit "$SOURCE_SHA"
+        run: cargo run --locked --quiet -p code-intel -- ci verify-inventory --dir dist --tag v0.0.0-smoketest --commit "$SOURCE_SHA"

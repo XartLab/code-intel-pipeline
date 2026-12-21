@@ -41,9 +41,6 @@ jobs:
         with:
           python-version: "3.14"
 
-      # GA tags must be signed (docs/RELEASE_SIGNING.md); beta/rc tags skip that.
-      - name: Validate release tag, package version and signature
-        run: python .github/scripts/ci.py release-tag --tag "$GITHUB_REF_NAME"
 
       - name: Validate Skill package and bootstrap security
         run: |
@@ -56,6 +53,9 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
 
+      # GA tags must be signed (docs/RELEASE_SIGNING.md); beta/rc tags skip that.
+      - name: Validate release tag, package version and signature
+        run: cargo run --locked --quiet -p code-intel -- ci release-tag --tag "$GITHUB_REF_NAME"
       - name: Install pinned ripgrep
         run: python .github/scripts/ci.py install-tool rg
 
@@ -137,12 +137,41 @@ jobs:
             dist/code-intel-pipeline-*.zip.release-manifest.json
           if-no-files-found: error
 
+  verify-inventory:
+    # DR-0019: the inventory check is built from this tag's source in a job
+    # that holds no write token, so compiling never happens next to one.
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Rust
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - name: Cache cargo registry and dependency builds
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Download release dist artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: "release-dist-*"
+          path: dist
+          merge-multiple: true
+      # A partial or mismatched inventory must never publish.
+      - name: Verify release inventory
+        run: cargo run --locked --quiet -p code-intel -- ci verify-inventory --dir dist --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"
   publish:
     # Single release creator: every platform package must already have
     # passed its gates, and only this job holds a write-capable token.
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: package
+    needs: [package, verify-inventory]
 
     permissions:
       contents: write
@@ -162,9 +191,6 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # A partial or mismatched inventory must never publish.
-      - name: Verify release inventory
-        run: python3 .github/scripts/ci.py verify-inventory --dir dist --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
