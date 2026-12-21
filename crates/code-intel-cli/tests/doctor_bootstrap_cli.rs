@@ -51,7 +51,7 @@ fn emits_one_observation_only_document_the_adapter_contract_accepts() {
     assert!(matches!(code, 0 | 1), "unexpected exit code {code}");
     assert_eq!(
         observation["schema"],
-        "code-intel-doctor-bootstrap-observation.v1"
+        "code-intel-doctor-bootstrap-observation.v2"
     );
     assert_eq!(observation["authority"], "observation_only");
     assert!(observation["ok"].is_boolean());
@@ -354,4 +354,116 @@ fn an_unknown_flag_fails_closed_without_emitting_an_observation() {
     assert_eq!(code, 65);
     assert_eq!(observation, Value::Null);
     assert!(stderr.contains("unknown argument for doctor bootstrap"));
+}
+
+#[test]
+fn default_doctor_never_starts_external_sentrux() {
+    let scratch = TempDir::new("doctor-sentrux");
+    let root = scratch.path();
+    fs::write(root.join("pipeline.config.json"), "{}").unwrap();
+    for (name, healthy) in [
+        ("absent", None),
+        ("healthy", Some(true)),
+        ("broken", Some(false)),
+    ] {
+        for json in [false, true] {
+            let bin = root.join(format!("{name}-{json}"));
+            fs::create_dir(&bin).unwrap();
+            common::copy_path_tools(&bin, &["git", "rg"]);
+            let marker = common::sentrux_probe_fixture(&bin, healthy);
+            let mut command = common::cli_in(root);
+            command
+                .args(["doctor", "bootstrap", "--pipeline-root"])
+                .arg(root)
+                .args(["--no-require-repowise", "--nonce", "sentrux-fixture"])
+                .env("PATH", &bin)
+                .env("SENTRUX_AUTO_PRO", "1");
+            if json {
+                command.arg("--json");
+            }
+            let output = command.output().unwrap();
+            assert!(
+                !marker.exists(),
+                "external Sentrux started ({name}, JSON={json})"
+            );
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{name}: {stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(output.stderr.is_empty());
+            if json {
+                let value: Value = serde_json::from_str(&stdout).unwrap();
+                assert_eq!(
+                    value["schema"],
+                    "code-intel-doctor-bootstrap-observation.v2"
+                );
+                assert_eq!(value["ok"], true);
+                assert_eq!(
+                    value["checks"]["sentrux"],
+                    json!({
+                        "builtin": {"found": true}, "external": {"status": "not_probed"}
+                    })
+                );
+                assert_eq!(value["checks"]["graphProvider"]["binaryFound"], false);
+                assert!(value["checks"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|tool| tool["name"] != "sentrux"));
+                assert_eq!(value["invocationIdentity"]["nonce"], "sentrux-fixture");
+            } else {
+                assert_eq!(stdout.lines().next(), Some("Code intel doctor: OK"));
+                assert!(
+                    stdout.lines().any(|line| line == "OK sentrux-builtin"),
+                    "{stdout}"
+                );
+                assert!(
+                    stdout
+                        .lines()
+                        .any(|line| line == "NOT PROBED sentrux-external"),
+                    "{stdout}"
+                );
+                assert!(stdout
+                    .lines()
+                    .any(|line| line.starts_with("Invocation identity: ")
+                        && line.ends_with(" nonce=sentrux-fixture")));
+            }
+        }
+    }
+}
+
+#[test]
+fn retired_conformance_flag_has_no_json_output() {
+    let output = common::cli()
+        .args([
+            "doctor",
+            "bootstrap",
+            "--json",
+            "--require-provider-conformance",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(65));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("unknown argument for doctor bootstrap: --require-provider-conformance"));
+}
+
+#[test]
+fn bare_doctor_json_reports_the_artifact_directory() {
+    let root = TempDir::new("artifact-doctor");
+    let output = common::cli()
+        .args(["doctor", "--json", "--artifact-root"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        value,
+        json!({"ok": true, "artifactRoot": root.path(), "artifactRootExists": true})
+    );
 }
