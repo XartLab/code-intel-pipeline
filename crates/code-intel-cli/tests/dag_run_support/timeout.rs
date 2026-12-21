@@ -1,25 +1,51 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::doctor_tool_fixture;
-use crate::common::{write_executable, TempDir};
+use crate::common::{path_tool, write_executable, TempDir};
 
-fn doctor_tool_timeout_fixture(root: &Path) -> PathBuf {
-    let bin = doctor_tool_fixture(root, true);
+fn slow_inventory_rg(bin: &Path) {
+    let rg = path_tool("rg");
+    // Keep %0 bound to the script so markers land outside the leased repo.
     #[cfg(windows)]
-    fs::write(
-        bin.join("sentrux.cmd"),
-        "@echo off\r\nfor /L %%i in (1,1,50000000) do @rem\r\necho Enforce architectural rules\r\necho Tier: pro\r\nexit /b 0\r\n",
-    )
-    .unwrap();
-    #[cfg(not(windows))]
-    {
-        write_executable(&bin, "sentrux", "#!/bin/sh\nsleep 5\nexit 0\n");
+    write_executable(bin, "rg.cmd", &format!(
+        "@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n:scan\r\nif \"%~1\"==\"!**/target/**\" goto inventory\r\nif \"%~1\"==\"\" goto snapshot\r\nshift /1\r\ngoto scan\r\n:snapshot\r\n>>\"%~dp0snapshot-forwarded\" echo %*\r\n\"{}\" %*\r\nexit /b %errorlevel%\r\n:inventory\r\necho started>\"%~dp0inventory-started\"\r\nping.exe -n 9 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        rg.display()
+    ));
+    #[cfg(unix)]
+    write_executable(bin, "rg", &format!(
+        "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = '!**/target/**' ]; then\n    printf started > \"${{0%/*}}/inventory-started\"\n    exec /bin/sleep 8\n  fi\ndone\nprintf '%s\\n' \"$@\" >> \"${{0%/*}}/snapshot-forwarded\"\nexec '{}' \"$@\"\n",
+        rg.display().to_string().replace('\'', "'\\''")
+    ));
+}
+
+fn await_run(command: &mut Command, root: &Path) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
+    let stdout = root.join("execute.stdout");
+    let stderr = root.join("execute.stderr");
+    let mut child = command
+        .stdout(Stdio::from(fs::File::create(&stdout).unwrap()))
+        .stderr(Stdio::from(fs::File::create(&stderr).unwrap()))
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return (status, fs::read(stdout).unwrap(), fs::read(stderr).unwrap());
+        }
+        if Instant::now() >= deadline {
+            #[cfg(windows)]
+            let _ = Command::new("taskkill")
+                .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                .output();
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("run execute exceeded the test's 30-second deadline");
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
-    bin
 }
 
 pub(super) fn production_run_timeout_keeps_sibling_artifact_and_commits_manifest() {
@@ -32,10 +58,21 @@ pub(super) fn production_run_timeout_keeps_sibling_artifact_and_commits_manifest
     fs::create_dir_all(&authority).unwrap();
     fs::write(repo.join("README.md"), "fixture\n").unwrap();
     fs::write(repo.join("src/lib.rs"), "pub fn fixture() {}\n").unwrap();
-    let doctor_tools = doctor_tool_timeout_fixture(&root);
-    let started = Instant::now();
-
-    let output = crate::common::cli()
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    slow_inventory_rg(&bin);
+    let built = Path::new(env!("CARGO_BIN_EXE_code-intel"));
+    let binary = bin.join(built.file_name().unwrap());
+    fs::copy(built, &binary).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut command = crate::common::cli_at(&binary);
+    command
+        .env("PATH", path)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["run", "execute", "--repo"])
         .arg(&repo)
         .arg("--out")
@@ -54,53 +91,45 @@ pub(super) fn production_run_timeout_keeps_sibling_artifact_and_commits_manifest
             "--node-timeout",
             "4",
         ])
-        .arg("--doctor-tool-path-prefix")
-        .arg(&doctor_tools)
-        .output()
-        .unwrap();
-    let elapsed = started.elapsed();
-
+        .args(["--doctor-require-repowise", "false"]);
+    let (status, stdout, stderr) = await_run(&mut command, root);
     assert_eq!(
-        output.status.code(),
+        status.code(),
         Some(71),
         "stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
     );
-    // The fixture's Windows branch is a 50,000,000-iteration busy loop with
-    // no fixed duration; without the 4s --node-timeout actually cutting it
-    // off, this would run far longer than any bound here. --node-timeout is
-    // 4s (not 1s) so the normally-fast repo.snapshot node has headroom to
-    // finish under CI contention instead of timing out alongside doctor —
-    // CI hit exactly that race with a 1s budget. 30s (not 5s) leaves further
-    // headroom for this binary's other 15 tests contending for the CPU when
-    // the whole `dag_run` target runs together, while still being an order
-    // of magnitude below what the untimed-out loop would take.
-    assert!(
-        elapsed < Duration::from_secs(30),
-        "timed-out run waited for the sleeping child: {elapsed:?}"
-    );
-    let execution: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(bin.join("inventory-started").is_file());
+    let forwarded = fs::read_to_string(bin.join("snapshot-forwarded")).unwrap();
+    assert!(forwarded.contains("--files"), "{forwarded}");
+    assert!(forwarded.contains("--no-ignore-exclude"), "{forwarded}");
+    assert!(!forwarded.contains("!**/target/**"), "{forwarded}");
+    let execution: Value = serde_json::from_slice(&stdout).unwrap();
     assert_eq!(execution["outcome"], "timeout");
-    assert_eq!(execution["failures"]["timeout"][0]["node"], "doctor");
+    let timeouts = execution["failures"]["timeout"].as_array().unwrap();
+    assert_eq!(timeouts.len(), 1);
+    assert_eq!(timeouts[0]["node"], "inventory.rg");
     assert!(execution["failures"]["process"]
         .as_array()
         .unwrap()
         .is_empty());
     let manifest = &execution["manifest"];
-    let timeout = &manifest["nodes"]["doctor"];
+    let timeout = &manifest["nodes"]["inventory.rg"];
     assert_eq!(timeout["status"], "timeout");
     let diagnostic = timeout["diagnostic"].as_str().unwrap();
-    assert!(diagnostic.contains("doctor"));
+    assert!(diagnostic.contains("inventory.rg"));
     assert!(diagnostic.contains("configured timeout limit: 4000ms"));
     assert!(diagnostic.contains("actual elapsed"));
 
     assert_eq!(manifest["nodes"]["repo.snapshot"]["status"], "succeeded");
+    assert_eq!(manifest["nodes"]["doctor"]["status"], "succeeded");
     assert!(source.join("repo.snapshot/snapshot.json").is_file());
     let publication = PathBuf::from(execution["publication"]["path"].as_str().unwrap());
     assert!(publication.join("run-complete.json").is_file());
     let marker: Value =
         serde_json::from_slice(&fs::read(publication.join("run-complete.json")).unwrap()).unwrap();
     let published_manifest = publication.join(marker["manifest"]["path"].as_str().unwrap());
-    assert!(published_manifest.is_file());
+    let published: Value = serde_json::from_slice(&fs::read(published_manifest).unwrap()).unwrap();
+    assert_eq!(published["nodes"]["inventory.rg"]["status"], "timeout");
 }
