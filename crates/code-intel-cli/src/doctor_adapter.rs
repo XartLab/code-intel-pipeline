@@ -30,6 +30,8 @@ mod doctor_bootstrap;
 #[path = "doctor_provider_rows.rs"]
 mod doctor_provider_rows;
 
+const OBSERVATION_SCHEMA: &str = "code-intel-doctor-observation.v2";
+
 pub(crate) fn execute(
     request: &Value,
     verified_inputs: &[VerifiedArtifact],
@@ -40,7 +42,7 @@ pub(crate) fn execute(
     let bootstrap = run_bootstrap(&options)?;
     let manifest = validate_manifest(&options.manifest_path)?;
     let document = adapt(request, &options, &bootstrap, &manifest)?;
-    let domain_failure = diagnosis(&document, &bootstrap);
+    let domain_failure = diagnosis(&document);
     let domain_verdict = if domain_failure.is_some() {
         AdapterDomainVerdict::Fail
     } else {
@@ -52,7 +54,7 @@ pub(crate) fn execute(
     publish(out, "doctor-observation.json", &bytes)?;
     Ok(AdapterOutput {
         artifacts: vec![AdapterArtifact {
-            artifact_schema: "code-intel-doctor-observation.v1".into(),
+            artifact_schema: OBSERVATION_SCHEMA.into(),
             artifact_type: "doctor.observation".into(),
             relative_path: "doctor-observation.json".into(),
             bytes,
@@ -69,7 +71,6 @@ struct Options {
     manifest_path: PathBuf,
     platform: String,
     require_repowise: bool,
-    require_understand: bool,
     tool_path_prefix: Option<PathBuf>,
 }
 
@@ -84,14 +85,13 @@ impl Options {
             "manifestPath",
             "platform",
             "requireRepowise",
-            "requireUnderstand",
             "toolPathPrefix",
         ]
         .into_iter()
         .collect::<BTreeSet<_>>();
         if options.keys().any(|key| !allowed.contains(key.as_str())) {
             return Err(AdapterError::InvalidOptions(
-                "doctor accepts only repoPath/configPath/manifestPath/platform/requireRepowise/requireUnderstand/toolPathPrefix"
+                "doctor accepts only repoPath/configPath/manifestPath/platform/requireRepowise/toolPathPrefix"
                     .into(),
             ));
         }
@@ -133,11 +133,6 @@ impl Options {
                 options.get("requireRepowise"),
                 true,
                 "requireRepowise",
-            )?,
-            require_understand: optional_bool(
-                options.get("requireUnderstand"),
-                false,
-                "requireUnderstand",
             )?,
             tool_path_prefix: options
                 .get("toolPathPrefix")
@@ -182,19 +177,16 @@ fn run_bootstrap(options: &Options) -> Result<Value, AdapterError> {
     probe.config = options.config_path.clone();
     probe.platform = options.platform.clone();
     probe.require_repowise = options.require_repowise;
-    probe.require_understand = options.require_understand;
     probe.tool_path_prefix = options.tool_path_prefix.clone();
     let value = doctor_bootstrap::observe(&probe)
         .map_err(|error| AdapterError::InvalidOptions(format!("doctor bootstrap: {error}")))?;
-    // Kept as an explicit boundary check rather than an invariant assumed from
-    // the call above: the adapter must never publish an observation that does
-    // not carry the non-authoritative v1 contract, whoever produced it.
+    // Only the current observation-only bootstrap contract can be published.
     if value["schema"] != doctor_bootstrap::BOOTSTRAP_SCHEMA
         || value["authority"] != "observation_only"
         || !value["ok"].is_boolean()
     {
         return Err(AdapterError::Contract(
-            "doctor bootstrap observation lacks the non-authoritative v1 contract".into(),
+            "doctor bootstrap observation lacks the v2 observation-only contract".into(),
         ));
     }
     Ok(value)
@@ -245,14 +237,13 @@ fn adapt(
         .collect::<Vec<_>>();
     let policy = json!({
         "platform": options.platform,
-        "requireRepowise": options.require_repowise,
-        "requireUnderstand": options.require_understand
+        "requireRepowise": options.require_repowise
     });
     let policy_bytes = serde_json::to_vec(&policy)
         .map_err(|error| AdapterError::Internal(format!("serialize doctor policy: {error}")))?;
     let manifest_ok = manifest["ok"].as_bool().unwrap_or(false);
     Ok(json!({
-        "schema":"code-intel-doctor-observation.v1",
+        "schema":OBSERVATION_SCHEMA,
         "snapshotIdentity":request["snapshot"]["identity"],
         "environmentPolicy":{"policy":policy,"sha256":sha256_hex(&policy_bytes)},
         "bootstrap":{"schema":raw["schema"],"authority":"observation_only","ready":raw["ok"]},
@@ -265,7 +256,7 @@ fn adapt(
     }))
 }
 
-fn diagnosis(document: &Value, raw: &Value) -> Option<String> {
+fn diagnosis(document: &Value) -> Option<String> {
     let bootstrap_ready = document
         .pointer("/diagnostics/bootstrapReady")
         .and_then(Value::as_bool)
@@ -274,89 +265,14 @@ fn diagnosis(document: &Value, raw: &Value) -> Option<String> {
         .pointer("/diagnostics/manifestReady")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let nonconforming = document["providers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|provider| provider["conformance"] == "nonconforming")
-        .filter_map(|provider| provider["id"].as_str())
-        .map(str::to_string)
-        .collect::<Vec<_>>();
     let mut causes = Vec::<String>::new();
     if !bootstrap_ready {
         causes.push("bootstrap readiness failed".into());
-    }
-    if !nonconforming.is_empty() {
-        let details = nonconforming
-            .iter()
-            .map(|provider| format!("{provider}: {}", provider_probe_output(raw, provider)))
-            .collect::<Vec<_>>()
-            .join("; ");
-        causes.push(format!("provider conformance failed: {details}"));
     }
     if !manifest_ready {
         causes.push("manifest reconciliation failed".into());
     }
     (!causes.is_empty()).then(|| format!("doctor diagnosis: {}", causes.join("; ")))
-}
-
-fn provider_probe_output(raw: &Value, provider: &str) -> String {
-    let outputs = match provider {
-        "sentrux" => [
-            raw.pointer("/checks/sentrux/core/output")
-                .and_then(Value::as_str),
-            raw.pointer("/checks/sentrux/pro/output")
-                .and_then(Value::as_str),
-        ],
-        _ => [None, None],
-    };
-    let output = outputs
-        .into_iter()
-        .flatten()
-        .filter(|output| !output.trim().is_empty())
-        .map(|output| redact_probe_output(output.trim()))
-        .collect::<Vec<_>>()
-        .join(" | ");
-    if output.is_empty() {
-        "probe emitted no output".into()
-    } else {
-        output
-    }
-}
-
-fn redact_probe_output(output: &str) -> String {
-    let mut redacted = Vec::new();
-    let mut authorization_scheme = false;
-    let mut authorization_value = false;
-    for token in output.split_whitespace() {
-        if authorization_value {
-            redacted.push("<redacted>".to_string());
-            authorization_value = false;
-            continue;
-        }
-        if authorization_scheme {
-            redacted.push(token.to_string());
-            authorization_scheme = false;
-            authorization_value = token.eq_ignore_ascii_case("bearer");
-            continue;
-        }
-        if token.eq_ignore_ascii_case("authorization:") {
-            redacted.push(token.to_string());
-            authorization_scheme = true;
-            continue;
-        }
-        if let Some((key, _)) = token.split_once('=') {
-            if matches!(
-                key.to_ascii_lowercase().as_str(),
-                "password" | "token" | "secret"
-            ) {
-                redacted.push(format!("{key}=<redacted>"));
-                continue;
-            }
-        }
-        redacted.push(token.to_string());
-    }
-    redacted.join(" ")
 }
 
 fn publish(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), AdapterError> {
@@ -447,7 +363,6 @@ mod tests {
             manifest_path: PathBuf::from("integrations.json"),
             platform: "windows".into(),
             require_repowise: true,
-            require_understand: false,
             tool_path_prefix: None,
         }
     }
@@ -458,21 +373,20 @@ mod tests {
 
     fn bootstrap() -> Value {
         json!({
-            "schema":"code-intel-doctor-bootstrap-observation.v1",
+            "schema":doctor_bootstrap::BOOTSTRAP_SCHEMA,
             "authority":"observation_only",
             "ok":false,
             "checks":{
                 "repo":{"exists":true,"path":"C:/secret/repo"},
                 "tools":[
                     {"name":"rg","required":true,"found":true,"source":"C:/secret/bin/rg.exe"},
-                    {"name":"repowise","required":true,"found":true,"source":"C:/secret/bin/repowise.exe"},
-                    {"name":"sentrux","required":true,"found":true,"source":"C:/secret/bin/sentrux.exe"}
+                    {"name":"repowise","required":true,"found":true,"source":"C:/secret/bin/repowise.exe"}
                 ],
                 "sentrux":{
-                    "core":{"found":false,"output":"Authorization: Bearer super-secret-token"},
-                    "pro":{"found":true,"output":"password=hunter2"}
+                    "builtin":{"found":true},
+                    "external":{"status":"not_probed"}
                 },
-                "graphProvider":{"sourceFound":true,"cargoFound":true,"binaryFound":true,"command":"secret"}
+                "graphProvider":{"binaryFound":true,"binaryPath":"C:/secret/bin/code-intel.exe"}
             }
         })
     }
@@ -487,16 +401,14 @@ mod tests {
         assert_eq!(document["providers"][0]["conformance"], "not_evaluated");
         assert_eq!(document["providers"][0]["admissibility"], "not_evaluated");
         assert_eq!(document["providers"][1]["presence"], "present");
-        assert_eq!(document["providers"][1]["conformance"], "nonconforming");
+        assert_eq!(document["providers"][1]["conformance"], "conforming");
         assert_eq!(document["manifest"]["reconciled"], false);
         assert_eq!(document["engineeringFacts"], json!([]));
-        assert!(!text.contains("super-secret-token"));
-        assert!(!text.contains("hunter2"));
         assert!(!text.contains("C:/secret"));
-        let diagnosis = diagnosis(&document, &bootstrap()).expect("diagnosis");
-        assert!(diagnosis.contains("sentrux"));
-        assert!(diagnosis.contains("Authorization: Bearer <redacted>"));
-        assert!(!diagnosis.contains("super-secret-token"));
+        assert_eq!(
+            diagnosis(&document).as_deref(),
+            Some("doctor diagnosis: bootstrap readiness failed; manifest reconciliation failed")
+        );
     }
 
     #[test]

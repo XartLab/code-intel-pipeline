@@ -70,7 +70,7 @@ jobs:
 
   change-risk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +92,7 @@ jobs:
           ./target/release/code-intel change risk "origin/${{ github.base_ref }}..HEAD" --format json | tee risk.json
 
       - name: Upload risk report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: change-risk-report
           path: risk.json
@@ -208,7 +208,7 @@ jobs:
     # 配合 branch protection 的 required check 生效。labeled/unlabeled 已在
     # 本 workflow 的触发类型里,点 label 即重跑。
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Evaluate agent label gate
         env:
@@ -238,7 +238,7 @@ jobs:
     # treats Sentrux stdout as authority: `artifact index` revalidates the
     # completion marker, content-addressed manifest, and every Artifact Ref.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -282,7 +282,7 @@ jobs:
 
       - name: Upload Sentrux closure evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sentrux-pr-closure
           path: |
@@ -291,7 +291,7 @@ jobs:
 
       - name: Upload Quality Signal projection
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quality-signal-projection
           path: ${{ runner.temp }}/quality-signal-projection.json

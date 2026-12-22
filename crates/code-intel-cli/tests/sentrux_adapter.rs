@@ -1,34 +1,12 @@
 mod common;
+
+use common::TempDir;
 #[path = "support/sha256.rs"]
 mod sha256;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-static SEQ: AtomicU64 = AtomicU64::new(0);
-struct Temp(PathBuf);
-impl Temp {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "code-intel-admission-provider-{}-{nonce}-{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use std::path::Path;
+use std::process::Output;
 
 fn sentrux(repo: &Path, operation: &str) -> Value {
     let output = common::cli()
@@ -147,11 +125,215 @@ fn replace_payload(root: &Path, native: &mut Value, change: impl FnOnce(&mut Val
     native["payload"]["sha256"] = json!(sha256::sha256_hex(&bytes));
 }
 
+fn capability_request(id: &str, snapshot: &Value, options: Value, inputs: Value) -> Value {
+    let registry: Value =
+        serde_json::from_str(include_str!("../../../orchestration/integrations.json")).unwrap();
+    let declaration = registry["integrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|integration| &integration["capabilityDeclaration"])
+        .find(|declaration| declaration["id"] == id)
+        .unwrap();
+    json!({
+        "schema":"code-intel-capability-request.v1", "capability":id, "contractVersion":1,
+        "implementation":declaration["implementation"], "snapshot":snapshot,
+        "options":options,"inputs":inputs,
+        "effectPolicy":{"allowedEffects":declaration["allowedEffects"]}
+    })
+}
+
+fn exec_capability(
+    root: &Path,
+    id: &str,
+    request: Value,
+    out: &Path,
+    ambient: Option<&Path>,
+) -> Output {
+    let request_path = root.join("capability-request.json");
+    fs::write(&request_path, serde_json::to_vec(&request).unwrap()).unwrap();
+    let mut command = common::cli();
+    command
+        .args(["capability", "exec", id, "--request"])
+        .arg(request_path)
+        .arg("--out")
+        .arg(out)
+        .arg("--artifact-root")
+        .arg(root)
+        .arg("--manifest")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../orchestration/integrations.json"));
+    if let Some(ambient) = ambient {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        command.env(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(ambient.to_path_buf()).chain(std::env::split_paths(&path)),
+            )
+            .unwrap(),
+        );
+    }
+    command.output().unwrap()
+}
+
+fn external_fixture(bin: &Path, typed: bool) {
+    let binary = env!("CARGO_BIN_EXE_code-intel");
+    #[cfg(windows)]
+    let (name, output) = (
+        "sentrux.cmd",
+        if typed {
+            format!("if \"%~1\"==\"gate\" goto typed\r\nif \"%~1\"==\"check\" goto typed\r\nexit /b 7\r\n:typed\r\n\"{binary}\" sentrux %*\r\nexit /b %errorlevel%\r\n")
+        } else {
+            "if \"%~1\"==\"gate\" echo Tier: pro\r\nexit /b 0\r\n".to_string()
+        },
+    );
+    #[cfg(windows)]
+    let script = format!("@echo off\r\necho %*>>\"%~dp0calls\"\r\n{output}");
+    #[cfg(unix)]
+    let (name, output) = (
+        "sentrux",
+        if typed {
+            let binary = binary.replace('\'', "'\\''");
+            format!("case \"$1\" in\n  gate|check) exec '{binary}' sentrux \"$@\" ;;\n  *) exit 7 ;;\nesac\n")
+        } else {
+            "[ \"$1\" != gate ] || echo 'Tier: pro'\nexit 0\n".to_string()
+        },
+    );
+    #[cfg(unix)]
+    let script = format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${{0%/*}}/calls\"\n{output}");
+    common::write_executable(bin, name, &script);
+}
+
+#[test]
+fn explicit_a04_requires_typed_commands_from_its_selected_directory() {
+    let scratch = TempDir::new("a04-explicit");
+    let root = scratch.path();
+    let repo = root.join("repo");
+    let native = case(root, false);
+    let snapshot_output = common::cli()
+        .args(["snapshot", "identity", "--repo"])
+        .arg(&repo)
+        .args(["--working-tree-policy", "explicit_overlay", "--scope", "."])
+        .output()
+        .unwrap();
+    assert!(snapshot_output.status.success());
+    let snapshot =
+        serde_json::from_slice::<Value>(&snapshot_output.stdout).unwrap()["snapshot"].clone();
+    assert_eq!(snapshot["identity"], native["expectedSnapshotIdentity"]);
+    let snapshot_output = exec_capability(
+        root,
+        "repo.snapshot",
+        capability_request(
+            "repo.snapshot",
+            &snapshot,
+            json!({"repoPath":repo}),
+            json!([]),
+        ),
+        &root.join("snapshot"),
+        None,
+    );
+    assert_eq!(
+        snapshot_output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&snapshot_output.stdout)
+    );
+    let mut input =
+        serde_json::from_slice::<Value>(&snapshot_output.stdout).unwrap()["artifacts"][0].clone();
+    input["path"] = json!("snapshot/snapshot.json");
+
+    let typed = root.join("typed");
+    let legacy = root.join("legacy");
+    let empty = root.join("empty");
+    for dir in [&typed, &legacy, &empty] {
+        fs::create_dir(dir).unwrap();
+    }
+    external_fixture(&typed, true);
+    external_fixture(&legacy, false);
+    let id = "provider.sentrux-adapt";
+    let request = |prefix: &Path| {
+        capability_request(
+            id,
+            &snapshot,
+            json!({"repoPath": repo, "toolPathPrefix": prefix}),
+            json!([input]),
+        )
+    };
+    let missing = exec_capability(
+        root,
+        id,
+        request(&empty),
+        &root.join("missing"),
+        Some(&typed),
+    );
+    assert!(!missing.status.success());
+    let missing = String::from_utf8(missing.stdout).unwrap();
+    assert!(
+        missing.contains("Sentrux executable is absent from options.toolPathPrefix"),
+        "{missing}"
+    );
+    assert!(
+        !typed.join("calls").exists(),
+        "A04 fell back to ambient Sentrux"
+    );
+
+    let out = root.join("typed-out");
+    let output = exec_capability(root, id, request(&typed), &out, None);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["domainVerdict"], "pass");
+    let calls = fs::read_to_string(typed.join("calls")).unwrap();
+    for expected in ["gate . --json", "check . --json"] {
+        assert!(
+            calls.lines().any(|line| line.replace('"', "") == expected),
+            "{calls}"
+        );
+    }
+    for artifact in envelope["artifacts"].as_array().unwrap() {
+        assert_eq!(artifact["consumedSnapshotIdentity"], snapshot["identity"]);
+        let bytes = fs::read(out.join(artifact["path"].as_str().unwrap())).unwrap();
+        assert_eq!(artifact["sha256"], sha256::sha256_hex(&bytes));
+    }
+    let payload: Value =
+        serde_json::from_slice(&fs::read(out.join("sentrux-payload.json")).unwrap()).unwrap();
+    let evidence = &payload["data"]["structuralEvidence"];
+    assert_eq!(evidence["snapshotIdentity"], snapshot["identity"]);
+    assert_eq!(
+        evidence["provider"]["implementationId"],
+        "sentrux.command-adapter"
+    );
+    assert_eq!(evidence["gatePolicy"], native["gatePolicy"]);
+    assert_eq!(evidence["gateResults"], native["gateResults"]);
+    let admission: Value =
+        serde_json::from_slice(&fs::read(out.join("sentrux-admission.json")).unwrap()).unwrap();
+    assert_eq!(admission["domainVerdict"], "observed");
+
+    let out = root.join("legacy-out");
+    let output = exec_capability(root, id, request(&legacy), &out, None);
+    let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["domainVerdict"], "unknown", "{envelope}");
+    let observation: Value =
+        serde_json::from_slice(&fs::read(out.join("sentrux-command-observation.json")).unwrap())
+            .unwrap();
+    for command in observation["commands"].as_array().unwrap() {
+        assert_eq!(command["exitCode"], 0);
+        assert!(command["admission"].is_null());
+    }
+    let admission: Value =
+        serde_json::from_slice(&fs::read(out.join("sentrux-admission.json")).unwrap()).unwrap();
+    assert_eq!(admission["domainVerdict"], "unknown");
+}
+
 #[test]
 fn real_quality_only_decline_is_admitted_as_advisory_not_a_hard_violation() {
-    let root = Temp::new();
-    let native = case(&root.0, true);
-    let (code, result, stderr) = route(&root.0, &native);
+    let root = TempDir::new("sentrux_adapter");
+    let native = case(root.path(), true);
+    let (code, result, stderr) = route(root.path(), &native);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(result["admission"]["domainVerdict"], "observed");
     assert_eq!(result["adapter"]["port"]["diagnosisEligible"], true);
@@ -176,12 +358,12 @@ fn real_quality_only_decline_is_admitted_as_advisory_not_a_hard_violation() {
 
 #[test]
 fn external_exit_zero_rule_labels_cannot_replace_a_typed_policy_handshake() {
-    let root = Temp::new();
-    let mut native = case(&root.0, false);
+    let root = TempDir::new("sentrux_adapter");
+    let mut native = case(root.path(), false);
     for entry in native["gateResults"].as_array_mut().unwrap() {
         entry["admission"] = Value::Null;
     }
-    replace_payload(&root.0, &mut native, |payload| {
+    replace_payload(root.path(), &mut native, |payload| {
         payload["data"]["structuralEvidence"]["gateResults"] = json!([
             {"kind":"sentrux_gate","admission":null},{"kind":"sentrux_check","admission":null}
         ]);
@@ -195,7 +377,7 @@ fn external_exit_zero_rule_labels_cannot_replace_a_typed_policy_handshake() {
             rule["failure"] = json!({"kind":"domain_unknown","message":"same-policy typed gate admission is unavailable"});
         }
     });
-    let (code, result, stderr) = route(&root.0, &native);
+    let (code, result, stderr) = route(root.path(), &native);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(result["admission"]["domainVerdict"], "unknown");
     assert_eq!(result["adapter"]["port"]["diagnosisEligible"], false);
@@ -205,8 +387,8 @@ fn external_exit_zero_rule_labels_cannot_replace_a_typed_policy_handshake() {
 #[test]
 fn missing_evaluation_or_crashed_provider_cannot_promote_a_complete_label() {
     for state in ["missing_gate", "not_evaluated", "crashed"] {
-        let root = Temp::new();
-        let mut native = case(&root.0, false);
+        let root = TempDir::new("sentrux_adapter");
+        let mut native = case(root.path(), false);
         match state {
             "missing_gate" => native["authoritativeRules"]
                 .as_array_mut()
@@ -231,13 +413,13 @@ fn missing_evaluation_or_crashed_provider_cannot_promote_a_complete_label() {
         }
         let rules = native["authoritativeRules"].clone();
         let results = native["gateResults"].clone();
-        replace_payload(&root.0, &mut native, |payload| {
+        replace_payload(root.path(), &mut native, |payload| {
             let evidence = &mut payload["data"]["structuralEvidence"];
             evidence["completeness"] = json!("partial");
             evidence["rules"] = rules;
             evidence["gateResults"] = results;
         });
-        let (code, result, stderr) = route(&root.0, &native);
+        let (code, result, stderr) = route(root.path(), &native);
         assert_eq!(code, 0, "{state}: {stderr}");
         assert_eq!(result["admission"]["domainVerdict"], "unknown", "{state}");
         assert_eq!(
@@ -249,8 +431,8 @@ fn missing_evaluation_or_crashed_provider_cannot_promote_a_complete_label() {
 
 #[test]
 fn forged_missing_old_or_contradictory_policy_claims_are_rejected_at_public_route() {
-    let root = Temp::new();
-    let base = case(&root.0, false);
+    let root = TempDir::new("sentrux_adapter");
+    let base = case(root.path(), false);
     let mut cases = Vec::new();
     let mut value = base.clone();
     value["observedEffects"] = json!(["repo_read"]);
@@ -326,7 +508,7 @@ fn forged_missing_old_or_contradictory_policy_claims_are_rejected_at_public_rout
     quality["after"] = json!(7777.5);
     cases.push(value);
     for native in cases {
-        let (code, result, _) = route(&root.0, &native);
+        let (code, result, _) = route(root.path(), &native);
         assert_eq!(code, 65, "{result}");
         assert_eq!(result["status"], "rejected");
         assert!(result["admission"].is_null());
@@ -335,27 +517,27 @@ fn forged_missing_old_or_contradictory_policy_claims_are_rejected_at_public_rout
 
 #[test]
 fn stale_snapshot_and_digest_bound_payload_relabel_cannot_be_admitted() {
-    let root = Temp::new();
-    let base = case(&root.0, false);
+    let root = TempDir::new("sentrux_adapter");
+    let base = case(root.path(), false);
     let mut native = base.clone();
     native["expectedSnapshotIdentity"] = json!("f".repeat(64));
-    let (code, result, stderr) = route(&root.0, &native);
+    let (code, result, stderr) = route(root.path(), &native);
     assert_eq!(code, 65, "{stderr}");
     assert_eq!(result["status"], "rejected");
     assert!(result["admission"].is_null());
     let mut native = base;
-    replace_payload(&root.0, &mut native, |payload| {
+    replace_payload(root.path(), &mut native, |payload| {
         payload["data"]["structuralEvidence"]["gatePolicy"]["policyVersion"] = json!(2);
     });
-    assert_eq!(route(&root.0, &native).0, 65);
+    assert_eq!(route(root.path(), &native).0, 65);
 }
 
 #[test]
 fn secret_shaped_extra_input_is_rejected_without_echo() {
-    let root = Temp::new();
-    let mut native = case(&root.0, false);
+    let root = TempDir::new("sentrux_adapter");
+    let mut native = case(root.path(), false);
     native["apiToken"] = json!("SENTINEL_DO_NOT_ECHO");
-    let (code, result, stderr) = route(&root.0, &native);
+    let (code, result, stderr) = route(root.path(), &native);
     assert_eq!(code, 65);
     assert!(!format!("{result}{stderr}").contains("SENTINEL_DO_NOT_ECHO"));
 }

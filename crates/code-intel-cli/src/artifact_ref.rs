@@ -213,6 +213,15 @@ pub(crate) fn verify_artifact_ref(
                 ));
             }
         }
+        "doctor.observation" => {
+            let value = validate_doctor_observation(&bytes, expected_contract.artifact_schema)
+                .map_err(ArtifactError::Contract)?;
+            if value["snapshotIdentity"] != consumed {
+                return Err(ArtifactError::Contract(
+                    "doctor observation payload snapshot differs from its Artifact Ref".into(),
+                ));
+            }
+        }
         _ => (expected_contract.validate_payload)(&bytes).map_err(ArtifactError::Contract)?,
     }
     Ok(VerifiedArtifact {
@@ -287,7 +296,17 @@ fn diagnosis_family_contract(schema: &str, artifact_type: &str) -> Option<Artifa
             artifact_schema: "code-intel-doctor-observation.v1",
             artifact_type: "doctor.observation",
             max_bytes: 8 * 1024 * 1024,
-            validate_payload: validate_doctor_observation,
+            validate_payload: |bytes| {
+                validate_doctor_observation(bytes, "code-intel-doctor-observation.v1").map(drop)
+            },
+        }),
+        ("code-intel-doctor-observation.v2", "doctor.observation") => Some(ArtifactContract {
+            artifact_schema: "code-intel-doctor-observation.v2",
+            artifact_type: "doctor.observation",
+            max_bytes: 8 * 1024 * 1024,
+            validate_payload: |bytes| {
+                validate_doctor_observation(bytes, "code-intel-doctor-observation.v2").map(drop)
+            },
         }),
         ("code-intel-repository-survival-scan-result.v1", "repository.survival-scan") => {
             Some(ArtifactContract {
@@ -2780,12 +2799,13 @@ fn validate_workflow_recommendation(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|error| format!("doctor observation is not UTF-8: {error}"))?;
-    reject_duplicate_json_keys(text)?;
-    let value: Value = serde_json::from_str(text)
-        .map_err(|error| format!("doctor observation is invalid JSON: {error}"))?;
+fn validate_doctor_observation(bytes: &[u8], schema: &str) -> Result<Value, String> {
+    let bootstrap_schema = match schema {
+        "code-intel-doctor-observation.v1" => "code-intel-doctor-bootstrap-observation.v1",
+        "code-intel-doctor-observation.v2" => "code-intel-doctor-bootstrap-observation.v2",
+        _ => return Err("unsupported doctor observation schema".into()),
+    };
+    let value = parse_contract_json(bytes, "doctor observation")?;
     let object = value
         .as_object()
         .ok_or_else(|| "doctor observation must be an object".to_string())?;
@@ -2804,18 +2824,46 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
     .into_iter()
     .collect::<BTreeSet<_>>();
     if object.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected
-        || value["schema"] != "code-intel-doctor-observation.v1"
+        || value["schema"] != schema
         || !value["snapshotIdentity"].as_str().is_some_and(valid_digest)
         || !value
             .pointer("/environmentPolicy/sha256")
             .and_then(Value::as_str)
             .is_some_and(valid_digest)
-        || value.pointer("/bootstrap/authority") != Some(&Value::String("observation_only".into()))
+        || value["bootstrap"]["schema"] != bootstrap_schema
+        || value["bootstrap"]["authority"] != "observation_only"
+        || !value["bootstrap"]["ready"].is_boolean()
         || value["engineeringFacts"]
             .as_array()
             .map_or(true, |facts| !facts.is_empty())
     {
         return Err("doctor observation top-level contract is invalid".into());
+    }
+    exact_object_keys(
+        &value["bootstrap"],
+        &["schema", "authority", "ready"],
+        "doctor bootstrap",
+    )?;
+    if schema == "code-intel-doctor-observation.v2" {
+        let manifest = &value["manifest"];
+        exact_object_keys(manifest, &["reconciled", "findingCount"], "doctor manifest")?;
+        if !manifest["reconciled"].is_boolean()
+            || !manifest["findingCount"]
+                .as_f64()
+                .is_some_and(|count| count >= 0.0 && count.fract() == 0.0)
+        {
+            return Err("doctor manifest values are invalid".into());
+        }
+        let diagnostics = &value["diagnostics"];
+        exact_object_keys(
+            diagnostics,
+            &["bootstrapReady", "manifestReady"],
+            "doctor diagnostics",
+        )?;
+        if !diagnostics["bootstrapReady"].is_boolean() || !diagnostics["manifestReady"].is_boolean()
+        {
+            return Err("doctor diagnostics values are invalid".into());
+        }
     }
     let policy = value
         .pointer("/environmentPolicy/policy")
@@ -2852,6 +2900,9 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
             ],
             "doctor tool",
         )?;
+        if schema == "code-intel-doctor-observation.v2" && tool["name"] == "sentrux" {
+            return Err("doctor observation tools must exclude unprobed external Sentrux".into());
+        }
     }
     for provider in value["providers"]
         .as_array()
@@ -2889,7 +2940,7 @@ fn validate_doctor_observation(bytes: &[u8]) -> Result<(), String> {
             );
         }
     }
-    Ok(())
+    Ok(value)
 }
 
 fn exact_object_keys(value: &Value, expected: &[&str], context: &str) -> Result<(), String> {
@@ -3161,26 +3212,6 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    /// Registered contracts that do not yet publish a JSON Schema.
-    ///
-    /// What `every_registered_contract_publishes_a_schema_file` enforces: an
-    /// entry that gains a schema file fails (delete the entry), an entry that
-    /// stops being registered fails (delete the entry), and a contract outside
-    /// this list with no schema fails (publish the schema).
-    ///
-    /// What it does **not** enforce: a developer can still grow the list by
-    /// appending an id and widening the array length. That edit is visible in
-    /// review, but it is not gated. Gating it needs a merge-base or CI-held
-    /// baseline to compare against — tracked in #210, not claimed here.
-    ///
-    /// Tracked by https://github.com/2233admin/code-intel-pipeline/issues/206.
-    const AWAITING_SCHEMA: [&str; 4] = [
-        "code-intel-anchor-verification.v1",
-        "code-intel-file-inventory.v1",
-        "code-intel-method-catalog.v1",
-        "code-intel-surgery-plan.v1",
-    ];
-
     fn schemas_dir() -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../orchestration/schemas")
     }
@@ -3434,44 +3465,108 @@ mod tests {
         let umbrella = native_umbrella_schema_ids();
 
         let mut unpublished = Vec::new();
-        for schema in &registered {
-            if published.contains(*schema) {
-                continue;
+        for (schema, artifact_type) in &arms {
+            let contract =
+                registered_contract(&json!({"artifactSchema": schema, "type": artifact_type}))
+                    .expect("the registry resolves every parsed arm");
+            if !schema_is_published(schema, &contract, &registered, &published, &umbrella) {
+                unpublished.push(schema.as_str());
             }
-            // A markdown view carries no schema of its own; the JSON contract
-            // it renders carries it, and that contract is checked on its own.
-            if let Some(stem) = schema.strip_suffix("-markdown.v1") {
-                assert!(
-                    registered.contains(format!("{stem}.v1").as_str()),
-                    "{schema} renders {stem}.v1, which is not a registered contract"
-                );
-                continue;
-            }
-            // The native code-evidence family is published as one `oneOf`
-            // umbrella rather than a file per artifact.
-            if umbrella.contains(*schema) {
-                continue;
-            }
-            if AWAITING_SCHEMA.contains(schema) {
-                continue;
-            }
-            unpublished.push(*schema);
         }
         assert!(
             unpublished.is_empty(),
-            "registered contracts with no published schema: {unpublished:?} — publish orchestration/schemas/<id>.schema.json, or add the id to AWAITING_SCHEMA with an issue"
+            "registered contracts with no published schema: {unpublished:?} — publish orchestration/schemas/<id>.schema.json"
         );
+    }
 
-        for schema in AWAITING_SCHEMA {
-            assert!(
-                registered.contains(schema),
-                "{schema} is exempted but no longer registered — delete the exemption"
-            );
-            assert!(
-                !published.contains(schema),
-                "{schema} now publishes a schema — delete it from AWAITING_SCHEMA"
-            );
+    /// Whether a registered contract is covered by the schema surface.
+    ///
+    /// A contract is covered when it publishes `orchestration/schemas/<id>.schema.json`,
+    /// is a markdown view of a registered JSON contract, is admitted by the native
+    /// code-evidence umbrella, or carries a text payload (decided from the
+    /// contract's own `validate_payload`, not from its id) that no JSON Schema
+    /// can describe.
+    fn schema_is_published(
+        schema: &str,
+        contract: &ArtifactContract,
+        registered: &BTreeSet<&str>,
+        published: &BTreeSet<String>,
+        umbrella: &BTreeSet<String>,
+    ) -> bool {
+        if published.contains(schema) {
+            return true;
         }
+        // A markdown view carries no schema of its own; the JSON contract
+        // it renders carries it, and that contract is checked on its own.
+        if let Some(stem) = schema.strip_suffix("-markdown.v1") {
+            assert!(
+                registered.contains(format!("{stem}.v1").as_str()),
+                "{schema} renders {stem}.v1, which is not a registered contract"
+            );
+            return true;
+        }
+        // The native code-evidence family is published as one `oneOf`
+        // umbrella rather than a file per artifact.
+        if umbrella.contains(schema) {
+            return true;
+        }
+        // The file inventory is a newline or NUL separated path list, not JSON.
+        std::ptr::fn_addr_eq(
+            contract.validate_payload,
+            validate_inventory as fn(&[u8]) -> Result<(), String>,
+        )
+    }
+
+    fn contract_with(
+        schema: &'static str,
+        validate_payload: fn(&[u8]) -> Result<(), String>,
+    ) -> ArtifactContract {
+        ArtifactContract {
+            artifact_schema: schema,
+            artifact_type: "test.type",
+            max_bytes: 1,
+            validate_payload,
+        }
+    }
+
+    #[test]
+    fn text_payload_rule_exempts_only_the_inventory_validator() {
+        let registered = BTreeSet::new();
+        let published = BTreeSet::new();
+        let umbrella = BTreeSet::new();
+        let text = contract_with("code-intel-made-up.v1", validate_inventory);
+        assert!(schema_is_published(
+            "code-intel-made-up.v1",
+            &text,
+            &registered,
+            &published,
+            &umbrella
+        ));
+        // Same id, a JSON validator, no schema file, not markdown, not in the umbrella.
+        let json_contract = contract_with("code-intel-made-up.v1", validate_method_catalog);
+        assert!(
+            !schema_is_published(
+                "code-intel-made-up.v1",
+                &json_contract,
+                &registered,
+                &published,
+                &umbrella
+            ),
+            "a JSON contract with no schema must be reported unpublished"
+        );
+    }
+
+    #[test]
+    fn file_inventory_is_text_payload_without_a_schema_file() {
+        let contract = registered_contract(
+            &json!({"artifactSchema": "code-intel-file-inventory.v1", "type": registered_contract_arms().iter().find(|(s, _)| s == "code-intel-file-inventory.v1").unwrap().1}),
+        )
+        .expect("file inventory is registered");
+        assert!(std::ptr::fn_addr_eq(
+            contract.validate_payload,
+            validate_inventory as fn(&[u8]) -> Result<(), String>
+        ));
+        assert!(!published_schema_ids().contains("code-intel-file-inventory.v1"));
     }
 
     #[test]

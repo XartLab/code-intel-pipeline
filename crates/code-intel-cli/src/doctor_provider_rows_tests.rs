@@ -16,32 +16,21 @@ fn bootstrap(builtin: bool, external: bool, core: bool, pro: bool) -> Value {
 }
 
 #[test]
-fn a_present_but_broken_overlay_is_nonconforming_even_with_the_builtin_engine() {
-    // The exact shape a stale installed shim produces: the built-in
-    // engine is fine, `sentrux` resolves on PATH, and both probes fail.
-    let raw = bootstrap(true, true, false, false);
-    assert_eq!(nonconforming_providers(&raw), vec!["sentrux".to_string()]);
-}
-
-#[test]
-fn builtin_alone_and_a_working_overlay_are_both_conformant() {
-    // CI before the install step: no external sentrux anywhere.
-    assert!(nonconforming_providers(&bootstrap(true, false, false, false)).is_empty());
-    // An installed machine with a working overlay.
-    assert!(nonconforming_providers(&bootstrap(true, true, true, true)).is_empty());
-}
-
-#[test]
-fn an_absent_provider_is_not_evaluated_rather_than_nonconforming() {
-    let raw = bootstrap(false, false, false, false);
-    let rows = provider_rows(&raw);
-    let sentrux = rows
-        .iter()
-        .find(|row| row["id"] == "sentrux")
-        .expect("sentrux row");
-    assert_eq!(sentrux["presence"], "missing");
-    assert_eq!(sentrux["conformance"], "not_evaluated");
-    assert!(nonconforming_providers(&raw).is_empty());
+fn sentrux_row_uses_builtin_presence_even_with_legacy_external_probe_results() {
+    for (builtin, external, expected) in [
+        (true, false, ["present", "ready", "conforming"]),
+        (true, true, ["present", "ready", "conforming"]),
+        (false, true, ["missing", "unavailable", "not_evaluated"]),
+    ] {
+        let healthy_external = !builtin && external;
+        let raw = bootstrap(builtin, external, healthy_external, healthy_external);
+        let rows = provider_rows(&raw);
+        let sentrux = rows.iter().find(|row| row["id"] == "sentrux").unwrap();
+        assert_eq!(sentrux["presence"], expected[0]);
+        assert_eq!(sentrux["readiness"], expected[1]);
+        assert_eq!(sentrux["conformance"], expected[2]);
+        assert_eq!(sentrux["admissibility"], "not_evaluated");
+    }
 }
 
 fn bootstrap_weco(tool_found: bool, byok_configured: bool, account_configured: bool) -> Value {
