@@ -174,7 +174,7 @@ jobs:
       # artifacts instead of from a bare exit code (issue #389).
       - name: Upload the acceptance work directory
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: configs-acceptance-work
           path: ${{ runner.temp }}/configs-acceptance
@@ -199,7 +199,7 @@ jobs:
             --no-source
 
       - name: Upload the configs inventory
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: configs-dist
           path: dist
@@ -353,7 +353,7 @@ jobs:
 
       - name: Upload the verification log
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: configs-publish-log
           path: ${{ runner.temp }}/verify.log
