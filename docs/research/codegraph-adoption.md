@@ -82,6 +82,8 @@ This was a static review of the source and the published packages; the real-engi
 
 ## Observed verification
 
+[CI run 51516593478](https://github.com/XartLab/code-intel-pipeline/actions/runs/51516593478), at `34184b0f80ee8152badcc46af60b4089f0fc20e0`, passed the six real-upstream contracts against 1.6.7 on Windows, Linux and macOS. The observations below are from the original 1.6.2 adoption.
+
 The original standalone installation indexed 338 files / 7,588 nodes / 22,231 edges. The isolated adapter checkout subsequently indexed 350 files / 7,743 nodes / 22,789 edges and returned a current binding with exit 0. These are observations of different trees, **not** a speed or accuracy comparison. Unsupported sources remain unsupported; this checkout's `.ps1` sources are not semantically indexed. No A/B performance or retrieval-recall improvement has been measured.
 
 [CI run 37843240232](https://github.com/2233admin/code-intel-pipeline/actions/runs/37843240232), at `f1cc45ae3882b7a23b844f8f02cb12420455ef00`, passed on all three platforms. Commands included:
