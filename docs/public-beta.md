@@ -53,7 +53,7 @@ toolchain.
    The same command applies to all three platform ZIPs:
 
 ```bash
-gh attestation verify ./code-intel-pipeline-v0.7.2-beta.8.1-<platform>.zip --repo XartLab/code-intel-pipeline
+gh attestation verify ./code-intel-pipeline-v0.7.2-beta.9-<platform>.zip --repo XartLab/code-intel-pipeline
 ```
 
    The release workflow signs every ZIP with GitHub Artifact Attestations
@@ -123,7 +123,7 @@ use them with the stable ZIP.
 - The Skill's `scripts/bootstrap.py` ends by running the release's own
   `bin/code-intel setup`, so it has the same requirement. On its default stable
   channel only the real install is rejected, with "This release predates
-  `code-intel setup`"; `--dry-run` still succeeds. Use `--version v0.7.2-beta.8.1 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only
+  `code-intel setup`"; `--dry-run` still succeeds. Use `--version v0.7.2-beta.9 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only
   when the user explicitly asks for it.
 - `code-intel status <repo>` and `code-intel query <repo> ...` exist only in
   current source builds and newer prereleases.
@@ -131,8 +131,8 @@ use them with the stable ZIP.
 With such a build, review the plan first, then install:
 
 ```bash
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --dry-run --json   # review the plan
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.9 --channel prerelease --dry-run --json   # review the plan
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.9 --channel prerelease --json
 ```
 
 or, from an extracted `v0.7.2-beta.7`-or-newer package:

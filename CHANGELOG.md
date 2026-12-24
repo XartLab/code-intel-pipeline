@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2-beta.9] — 2026-12-25
+
+`get_code_context` puts the right file first more often and returns half the tokens.
+
 ### Changed
 
 - **`get_code_context` 每次返回的 token 少一半**（[#583](https://github.com/XartLab/code-intel-pipeline/issues/583)）：同样 131 个真实 issue，平均从约 9,900 降到 4,600。第一段给 60 行，第二段 40 行，之后每段 20 行，再多列 5 个文件名；返回改成纯文本，不再是 JSON。
