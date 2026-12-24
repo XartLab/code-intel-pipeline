@@ -100,17 +100,30 @@ fn tags_are_read_from_commands_and_asset_names_only() {
         ]
     );
     assert!(!all_documented().is_empty());
+    let pending = pending_configs_tag();
+    assert_eq!(leading_tag(&pending), Some(pending.clone()));
+}
+
+/// The `configs-v*` line publishes this version when it reaches main.
+fn pending_configs_tag() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs/version.json");
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    format!("configs-v{}", document["configsVersion"].as_str().unwrap())
 }
 
 /// A release pull request documents the version it is about to publish, so
-/// that one may be missing on a pull request. The scheduled run sets
+/// that one (binary or configs) may be missing on a pull request. The scheduled run sets
 /// `REQUIRE_CURRENT_RELEASE` and accepts no exception, which is what catches a
 /// version that was documented and then never published.
 #[test]
 #[ignore = "asks github.com; the documented-releases workflow runs it"]
 fn documented_releases_are_published() {
     let strict = std::env::var_os("REQUIRE_CURRENT_RELEASE").is_some_and(|value| value == "true");
-    let pending = concat!("v", env!("CARGO_PKG_VERSION"));
+    let pending = [
+        concat!("v", env!("CARGO_PKG_VERSION")).to_string(),
+        pending_configs_tag(),
+    ];
     let client = ureq::Agent::config_builder()
         .https_only(true)
         .timeout_global(Some(Duration::from_secs(60)))
@@ -126,7 +139,7 @@ fn documented_releases_are_published() {
         }
         match request.call() {
             Ok(_) => println!("{tag}: published"),
-            Err(ureq::Error::StatusCode(404)) if tag == pending && !strict => {
+            Err(ureq::Error::StatusCode(404)) if !strict && pending.contains(&tag) => {
                 println!("{tag}: not published yet; this checkout is that version");
             }
             Err(ureq::Error::StatusCode(404)) => {
