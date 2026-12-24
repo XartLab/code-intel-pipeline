@@ -54,7 +54,7 @@
       },
       "source": {
         "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs",
-        "sha256": "9a3f7b67ba86ada9e28a7276b67b38cf2575288998aa615a8ad9549d9514db1e"
+        "sha256": "1367a60b9afe53e8dafc1f526fa41524f19efce77729594031c31d478b74d7e7"
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/codegraph_provider.rs",
@@ -99,7 +99,7 @@
     }
   },
   "ownedModifications": [
-    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "9a3f7b67ba86ada9e28a7276b67b38cf2575288998aa615a8ad9549d9514db1e" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "1367a60b9afe53e8dafc1f526fa41524f19efce77729594031c31d478b74d7e7" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/parser.rs", "description": "Public operation/path/argument contract", "sha256": "6023929757739f0a4d820204567522294935fdd7c7ef5c7aabbdc47d4419b0e2" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/process.rs", "description": "Trusted version-aware cross-platform launcher and fixed official SDK transport", "sha256": "b315ea44d430b574392432a874b23d0e38b640a53ed68f80e4f5f783c8e8fbba" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/storage.rs", "description": "Ignored binding, lock, database/WAL fingerprints and persisted payload", "sha256": "4c99df42da3948fcf1701b9a39ed49078fd18fe5a44fddf979e538c3f71c8f4f" },
@@ -108,7 +108,7 @@
     { "path": "crates/code-intel-cli/src/cli/command_catalog/routes/provider_routes.rs", "description": "Public optional-provider route alongside existing provider contracts" },
     { "path": "crates/code-intel-cli/src/mcp_serve/handlers.rs", "description": "Repository-pinned get_code_context query handler; cannot request writes or redirect repository" },
     { "path": "crates/code-intel-cli/src/mcp_serve/tools.rs", "description": "Closed source-read-only get_code_context descriptor with explicit local-artifact effects" },
-    { "path": "crates/code-intel-cli/tests/codegraph_install.rs", "description": "Real download, first index, stale refusal and recovery through MCP", "sha256": "51a1b6ab50a8d13dfb281e0c03edad502cfc209719556c41b220e8541d1d7a0a" },
+    { "path": "crates/code-intel-cli/tests/codegraph_install.rs", "description": "Real download, first index, stale refusal and recovery through MCP", "sha256": "563f75901bccbc140b1ee7a533992e780055ae40ab452da9cb2e896ca6d5c73f" },
     { "path": "crates/code-intel-cli/tests/codegraph_provider.rs", "description": "Public failures and real upstream source/edge/staleness/scope transition conformance", "sha256": "1510cd5840154c06a9f27757fe22404275b5dd2ab4aa6189b8f152a1f3145a22" }
   ],
   "rollback": {
