@@ -1,6 +1,6 @@
 # DR-0018: Delete all PowerShell; no compatibility retention or retirement windows
 
-Status: active
+Status: active (the part that chose Python for CI helpers and for the layout test is superseded by DR-0019)
 Date: 2026-10-18
 Decision: All PowerShell is removed from the repository in two phases. That covers `.ps1`/`.psm1` files and inline PowerShell in CI (`shell: pwsh` steps and explicit `pwsh`/`powershell` invocations in `.github/`). Phase 1 deletes everything that is not on the install/release path. Phase 2 ports the installer and packaging to Rust (#401) and then deletes the rest. Compatibility facades, PowerShell contract tests, parity comparisons, rollback fixtures and retirement packets are deleted rather than kept or retired through observation windows.
 
