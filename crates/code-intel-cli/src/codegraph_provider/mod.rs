@@ -286,7 +286,7 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
         "Static relationships, dynamic dispatch, confidence/provenance and upstream truncation remain partial; absence is not proof.",
         "Affected tests are candidates, not an authoritative test selection or delivery gate."]);
     if request.operation == "affected" && !request.cross_tier {
-        uncertainty.as_array_mut().unwrap().push(json!("Dependents reached only across a process boundary (HTTP client to route, job to consumer, event to handler) were skipped; pass --cross-tier to follow them."));
+        uncertainty.as_array_mut().unwrap().push(json!("Any dependents reached only across a process boundary (HTTP client to route, job to consumer, event to handler) are not included; pass --cross-tier to follow them."));
     }
     let payload = json!({"schema":"code-intel-evidence-payload.v1","data":{"codegraph":{"schema":"code-intel-codegraph-observation.v1",
         "operation":request.operation,"repository":repo,"scope":["."],"snapshot":snapshot,"provider":engine.identity,
