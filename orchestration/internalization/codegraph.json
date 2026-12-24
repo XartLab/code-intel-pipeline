@@ -54,7 +54,7 @@
       },
       "source": {
         "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs",
-        "sha256": "8851b86a4e9a069377fb35a611f08737d95c2b80a6975c7e20433a54f74d426a"
+        "sha256": "10842053d8f4e769c8f3e6c441cd8ce6c9866f0bbaabbb286d0e433fce79c495"
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/codegraph_provider.rs",
@@ -99,9 +99,9 @@
     }
   },
   "ownedModifications": [
-    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "8851b86a4e9a069377fb35a611f08737d95c2b80a6975c7e20433a54f74d426a" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "10842053d8f4e769c8f3e6c441cd8ce6c9866f0bbaabbb286d0e433fce79c495" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/parser.rs", "description": "Public operation/path/argument contract", "sha256": "69a30426544da2e159592f54f11cd614e7147fd6c8f61318edef076d6200649c" },
-    { "path": "crates/code-intel-cli/src/codegraph_provider/process.rs", "description": "Trusted version-aware cross-platform launcher and fixed official SDK transport", "sha256": "03ac6d4c3082c188af2d725beb56739bd6f423c688c171f515ac82ff92d69d04" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/process.rs", "description": "Trusted version-aware cross-platform launcher and fixed official SDK transport", "sha256": "61934433c44a596522cd46fee44b285de42a5f7c927aa4134734dfb75fc7b961" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/storage.rs", "description": "Ignored binding, lock, database/WAL fingerprints and persisted payload", "sha256": "f7f920370444d8fd33a5a9e4b82b54e15c4ed52ae519c1c8f87825c033a22a7a" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/scope.rs", "description": "Actual upstream inventory and explicit file reads constrained to hashed regular sources", "sha256": "897ad45819982656ea7422494a8bc67a40ce302410d9a98fb636e747fa1fc88c" },
     { "path": "crates/code-intel-cli/src/cli/command_catalog/routes/provider_routes.rs", "description": "Public optional-provider route alongside existing provider contracts" },

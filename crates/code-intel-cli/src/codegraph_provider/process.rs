@@ -42,6 +42,13 @@ fn run_bounded(command: Command, label: &str) -> Result<Output, Failure> {
     })
 }
 
+/// Upstream's own launcher flags for its bundled Node.
+const NODE_FLAGS: [&str; 3] = [
+    "--liftoff-only",
+    "--disable-warning=ExperimentalWarning",
+    "--max-semi-space-size=16",
+];
+
 pub(super) struct Engine {
     executable: PathBuf,
     command: PathBuf,
@@ -169,14 +176,7 @@ impl Engine {
                     "unrecognized CodeGraph Windows command shim",
                 ));
             }
-            (
-                node.clone(),
-                vec![
-                    "--liftoff-only".into(),
-                    "--disable-warning=ExperimentalWarning".into(),
-                    argument_path(&cli).into_owned(),
-                ],
-            )
+            (node.clone(), node_prefix(argument_path(&cli).into_owned()))
         } else if executable
             .file_name()
             .is_some_and(|name| name == "npm-shim.js")
@@ -185,11 +185,9 @@ impl Engine {
             let (node, entry) = sdk.as_ref().unwrap();
             (
                 node.clone(),
-                vec![
-                    "--liftoff-only".into(),
-                    "--disable-warning=ExperimentalWarning".into(),
+                node_prefix(
                     argument_path(&entry.parent().unwrap().join("bin/codegraph.js")).into_owned(),
-                ],
+                ),
             )
         } else {
             (executable.clone(), Vec::new())
@@ -286,13 +284,8 @@ impl Engine {
         const SCRIPT: &str = "(async()=>{const entry=process.argv[1],repo=process.argv[2];const path=require('node:path');const locks=require(path.join(path.dirname(entry),'mcp/writer-lock.js'));const lock=locks.tryAcquireWriterLock(repo,'index');if(lock.kind==='taken')throw new Error(locks.writerLockHeldMessage(lock.existing,lock.pidPath));let graph;try{const CG=require(entry).default;graph=await CG.init(repo,{index:false});const result=await graph.indexAll();console.log(JSON.stringify(result));if(!result.success)throw new Error('CodeGraph initial index reported failure');}finally{if(graph)graph.destroy();locks.releaseWriterLock(repo);}})().catch(e=>{console.error(e&&e.stack||String(e));process.exitCode=1;});";
         let mut command = self.command(repo, node);
         command
-            .args([
-                "--liftoff-only",
-                "--disable-warning=ExperimentalWarning",
-                "-e",
-                SCRIPT,
-                "--",
-            ])
+            .args(NODE_FLAGS)
+            .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
         run_bounded(command, "launch CodeGraph SDK initialization")
@@ -329,13 +322,8 @@ impl Engine {
         const SCRIPT: &str = "(async()=>{const CG=require(process.argv[1]).default;const graph=await CG.open(process.argv[2],{readOnly:true});try{console.log(JSON.stringify(graph.getFiles()));}finally{graph.destroy();}})().catch(e=>{console.error(e&&e.stack||String(e));process.exitCode=1;});";
         let mut command = self.command(repo, node);
         command
-            .args([
-                "--liftoff-only",
-                "--disable-warning=ExperimentalWarning",
-                "-e",
-                SCRIPT,
-                "--",
-            ])
+            .args(NODE_FLAGS)
+            .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
         let output = run_bounded(command, "read CodeGraph SDK indexed inventory")?;
@@ -382,6 +370,10 @@ fn index_health(index: &Value, sync: bool) -> Result<Vec<String>, Failure> {
             "files are indexed without their symbols",
         ),
         (
+            "filesWithParseErrors",
+            "files failed to parse and have no symbols",
+        ),
+        (
             "filesOverSizeLimit",
             "files exceed the upstream size limit and are not parsed",
         ),
@@ -394,6 +386,12 @@ fn index_health(index: &Value, sync: bool) -> Result<Vec<String>, Failure> {
         }
     }
     Ok(notes)
+}
+
+fn node_prefix(cli: String) -> Vec<String> {
+    let mut prefix: Vec<String> = NODE_FLAGS.iter().map(|flag| flag.to_string()).collect();
+    prefix.push(cli);
+    prefix
 }
 
 // Keep canonical/verbatim paths for Rust identity and containment checks.
@@ -464,7 +462,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn index(state: Value, reindex: bool) -> Value {
-        json!({"state":state,"reindexRecommended":reindex,"pendingRefs":0,"filesNeedingReindex":0,"filesOverSizeLimit":0})
+        json!({"state":state,"reindexRecommended":reindex,"pendingRefs":0,"filesNeedingReindex":0,"filesWithParseErrors":0,"filesOverSizeLimit":0})
     }
 
     fn notes(index: &Value, sync: bool) -> Option<Vec<String>> {

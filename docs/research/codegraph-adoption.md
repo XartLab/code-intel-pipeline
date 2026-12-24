@@ -62,6 +62,7 @@ Upstream license: [MIT, copyright 2026 Colby Mchenry](https://github.com/colbymc
 This was a static review of the source and the published packages; the real-engine contracts run in CI.
 
 - The SDK entry, CLI options, version output and bundle layout the adapter uses are unchanged. JSON output only gained fields.
+- Upstream's launchers now cap Node's young generation with `--max-semi-space-size=16`. The adapter starts the bundled Node itself, so it passes the same flag.
 - `affected` now skips dependents reached only across a process boundary (HTTP client to route, job to consumer, event to handler). The adapter keeps that default, says so in `uncertainty`, and accepts `--cross-tier` to follow them.
 - The extraction version moved from 27 to 30, so indexes built by an older engine must be rebuilt. The snapshot binding includes the provider version, so reads and `sync` refuse such an index until an explicit `index`. Upstream itself only warns.
 - After `index` or `sync` the adapter reads `status --json` before publishing a binding. It refuses a failed or interrupted index and reports partial coverage in `diagnostics`. A failed first index could previously be bound.
