@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 
-REPOSITORY = "2233admin/code-intel-pipeline"
+REPOSITORY = "XartLab/code-intel-pipeline"
 API_ROOT = f"https://api.github.com/repos/{REPOSITORY}"
 USER_AGENT = "code-intel-pipeline-skill-bootstrap/1"
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")

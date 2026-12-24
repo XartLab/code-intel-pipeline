@@ -96,7 +96,7 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
         isolate(&mut run);
         let output = run.output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert!(!stderr.contains("Note: get_code_context"), "{stderr}");
+        assert!(!stderr.contains("Note: the CodeGraph index"), "{stderr}");
         output.status.code()
     };
     let exit = default_run("");
@@ -147,7 +147,7 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
         isolate(&mut serve);
         let mut child = serve.spawn().unwrap();
         let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-            "name":"get_code_context","arguments":{"query":"graph_leaf"}}});
+            "name":"get_code_context","arguments":{"query":"graph_leaf","engine":"codegraph"}}});
         writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
@@ -159,4 +159,5 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
     assert_eq!(default_run(""), exit);
     let answered = ask();
     assert!(answered.contains("return 23"), "{answered}");
+    assert!(!answered.contains("rawOutput"), "{answered}");
 }

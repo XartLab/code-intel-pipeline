@@ -1,5 +1,6 @@
-//! The engine behind `get_code_context`. It is optional: a failed download is
-//! reported with the command to retry and never fails the installation.
+//! `setup --with-codegraph`: the optional engine for call relationships. A
+//! failed download is reported with the command to retry and never fails the
+//! installation.
 
 use crate::codegraph_provider::bundle::{self, Installed};
 

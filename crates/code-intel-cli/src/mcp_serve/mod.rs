@@ -1,9 +1,9 @@
 //! `code-intel serve --mcp` — the agent-native query surface (#54, and the
 //! third proposal of the write-path audit in #58).
 //!
-//! Committed evidence remains the audit plane. Optional live CodeGraph context
-//! adds snapshot-bound, partial advisory answers while an agent writes code;
-//! preview capabilities retain their separate registered effects.
+//! Committed evidence remains the audit plane. Live code context adds advisory
+//! answers while an agent writes code: keyword search by default, CodeGraph
+//! when asked for; preview capabilities retain their separate registered effects.
 //!
 //! The boundary is structural, not a convention: this server owns no
 //! authority. It re-reads what `run commit` published, re-verifies the digests
@@ -17,6 +17,9 @@
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -45,12 +48,17 @@ const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
 
 const USAGE: &str = "usage: serve --mcp [--repo-path <checkout>] [--repo <name>] [--artifact-root <root>] [--manifest <integrations.json>]";
 
-const INSTRUCTIONS: &str =
-    "Committed Code Intel evidence plus optional snapshot-bound local code context. \
+const INSTRUCTIONS: &str = "Committed Code Intel evidence plus live search of this checkout. \
+Use get_code_context to find the code that answers a question; it needs no setup. \
 Ask get_gate_verdict before trusting a green tree, get_change_impact before editing files, and \
-plan_structural_edit before a mechanical multi-file rewrite. Use get_code_context for live \
-CodeGraph source and call navigation after explicit provider initialization/synchronization. \
+plan_structural_edit before a mechanical multi-file rewrite. \
 Partial/unknown and stale-advisory answers are advice, never gate authority.";
+
+/// How long startup may hold back the first answer. Finding this checkout among
+/// the committed runs reads every repository's newest one, which can outlast a
+/// client's connection timeout (Claude Code allows 30 seconds). Most installs
+/// finish well inside this, so the handshake still names the binding.
+const STARTUP_GRACE: Duration = Duration::from_secs(5);
 
 /// Where a served answer came from and which checkout it is being compared
 /// against. Resolved once at startup so no per-call argument can redirect the
@@ -65,17 +73,76 @@ pub(super) struct ServeContext {
     pub(super) binding: RepositoryBinding,
 }
 
-pub(crate) fn run_raw(raw: &[String]) -> i32 {
-    let context = match parse(raw) {
-        Ok(context) => context,
-        Err(error) => {
-            eprintln!("{}", error.message());
-            return error.exit_code();
+/// What the server knows about its repository when a message arrives.
+#[derive(Clone, Copy)]
+pub(super) enum Startup<'a> {
+    Pending,
+    Ready(&'a ServeContext),
+    Failed(&'a ProjectError),
+}
+
+impl<'a> From<&'a ServeContext> for Startup<'a> {
+    fn from(context: &'a ServeContext) -> Self {
+        Self::Ready(context)
+    }
+}
+
+/// The context being resolved on its own thread, and its result once known.
+struct Resolution {
+    pending: Receiver<Result<ServeContext, ProjectError>>,
+    done: Option<Result<ServeContext, ProjectError>>,
+}
+
+impl Resolution {
+    fn start(arguments: ServeArguments) -> Self {
+        let (sender, pending) = mpsc::channel();
+        thread::spawn(move || {
+            // The receiver is gone only when the client already disconnected.
+            let _ = sender.send(arguments.resolve());
+        });
+        Self {
+            pending,
+            done: None,
         }
+    }
+
+    fn wait(&mut self, limit: Duration) {
+        if self.done.is_none() {
+            self.done = match self.pending.recv_timeout(limit) {
+                Ok(result) => Some(result),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => Some(Err(ProjectError::host_io(
+                    "resolving the repository stopped unexpectedly",
+                ))),
+            };
+        }
+    }
+
+    fn state(&self) -> Startup<'_> {
+        match &self.done {
+            None => Startup::Pending,
+            Some(Ok(context)) => Startup::Ready(context),
+            Some(Err(error)) => Startup::Failed(error),
+        }
+    }
+}
+
+pub(crate) fn run_raw(raw: &[String]) -> i32 {
+    let refuse = |error: &ProjectError| {
+        eprintln!("{}", error.message());
+        error.exit_code()
     };
+    let mut resolution = match parse(raw) {
+        Ok(arguments) => Resolution::start(arguments),
+        Err(error) => return refuse(&error),
+    };
+    resolution.wait(STARTUP_GRACE);
+    if let Startup::Failed(error) = resolution.state() {
+        return refuse(error);
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
-    match serve(&context, &mut stdin.lock(), &mut stdout.lock()) {
+    match serve(&mut resolution, &mut stdin.lock(), &mut stdout.lock()) {
         Ok(()) => 0,
         Err(message) => {
             eprintln!("{message}");
@@ -84,7 +151,39 @@ pub(crate) fn run_raw(raw: &[String]) -> i32 {
     }
 }
 
-fn parse(raw: &[String]) -> Result<ServeContext, ProjectError> {
+struct ServeArguments {
+    repo_path: Option<PathBuf>,
+    repo: Option<String>,
+    artifact_root: Option<PathBuf>,
+    manifest: Option<PathBuf>,
+}
+
+impl ServeArguments {
+    fn resolve(self) -> Result<ServeContext, ProjectError> {
+        let repo_path = match self.repo_path {
+            Some(path) => path,
+            None => env::current_dir().map_err(|error| {
+                ProjectError::host_io(format!("resolve working directory: {error}"))
+            })?,
+        };
+        let project = ProjectContext::resolve(
+            ProjectSelector::new(repo_path)
+                .with_repo(self.repo)
+                .with_artifact_root(self.artifact_root),
+        )?;
+        let binding = project.binding()?;
+        Ok(ServeContext {
+            repo_path: project.repo_path().to_path_buf(),
+            repo: project.repo().to_string(),
+            artifact_root: project.artifact_root().to_path_buf(),
+            project,
+            manifest: self.manifest,
+            binding,
+        })
+    }
+}
+
+fn parse(raw: &[String]) -> Result<ServeArguments, ProjectError> {
     let mut transport = false;
     let mut repo_path: Option<PathBuf> = None;
     let mut repo: Option<String> = None;
@@ -127,28 +226,11 @@ fn parse(raw: &[String]) -> Result<ServeContext, ProjectError> {
             "serve requires a transport\n{USAGE}"
         )));
     }
-    let repo_path = match repo_path {
-        Some(path) => path,
-        None => env::current_dir().map_err(|error| {
-            ProjectError::host_io(format!("resolve working directory: {error}"))
-        })?,
-    };
-    let project = ProjectContext::resolve(
-        ProjectSelector::new(repo_path)
-            .with_repo(repo)
-            .with_artifact_root(artifact_root),
-    )?;
-    let binding = project.binding()?;
-    let repo_path = project.repo_path().to_path_buf();
-    let repo = project.repo().to_string();
-    let artifact_root = project.artifact_root().to_path_buf();
-    Ok(ServeContext {
-        project,
+    Ok(ServeArguments {
         repo_path,
         repo,
         artifact_root,
         manifest,
-        binding,
     })
 }
 
@@ -166,7 +248,7 @@ fn set_once<T>(slot: &mut Option<T>, value: T, flag: &str) -> Result<(), Project
 /// or an unreadable stdin ends the loop with a host-IO exit, because a client
 /// that disconnects mid-session is the normal way this process dies.
 fn serve(
-    context: &ServeContext,
+    resolution: &mut Resolution,
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<(), String> {
@@ -183,7 +265,13 @@ fn serve(
         if trimmed.is_empty() {
             continue;
         }
-        let Some(response) = handle_line(context, trimmed) else {
+        // Only a tool needs the repository, so only a tool waits for it.
+        resolution.wait(if trimmed.contains("\"tools/call\"") {
+            Duration::MAX
+        } else {
+            Duration::ZERO
+        });
+        let Some(response) = handle_line(resolution.state(), trimmed) else {
             continue;
         };
         writeln!(
@@ -203,7 +291,7 @@ fn serve(
 /// `None` means the message was a notification. JSON-RPC forbids answering
 /// those, and a client that receives an unsolicited response for
 /// `notifications/initialized` treats the session as broken.
-pub(super) fn handle_line(context: &ServeContext, line: &str) -> Option<Value> {
+pub(super) fn handle_line<'a>(startup: impl Into<Startup<'a>>, line: &str) -> Option<Value> {
     let message: Value = match serde_json::from_str(line) {
         Ok(message) => message,
         Err(error) => {
@@ -230,15 +318,22 @@ pub(super) fn handle_line(context: &ServeContext, line: &str) -> Option<Value> {
     let Some(method) = message["method"].as_str() else {
         return Some(failure(id, -32600, "invalid request: no method"));
     };
-    Some(dispatch(context, id, method, &message["params"]))
+    Some(dispatch(startup.into(), id, method, &message["params"]))
 }
 
-fn dispatch(context: &ServeContext, id: Value, method: &str, params: &Value) -> Value {
+fn dispatch(startup: Startup<'_>, id: Value, method: &str, params: &Value) -> Value {
     match method {
-        "initialize" => success(id, initialize_result(context, params)),
+        "initialize" => success(id, initialize_result(startup, params)),
         "ping" => success(id, json!({})),
         "tools/list" => success(id, json!({ "tools": tools::descriptors() })),
-        "tools/call" => tools_call(context, id, params),
+        "tools/call" => match startup {
+            Startup::Ready(context) => tools_call(context, id, params),
+            Startup::Failed(error) => success(
+                id,
+                tool_error(&params["name"], error.message().to_string(), error),
+            ),
+            Startup::Pending => failure(id, -32603, "the repository is still being resolved"),
+        },
         // Declared empty rather than unimplemented: a client that probes these
         // during handshake should see "this server has none", not an error it
         // may surface to the user as a failed connection.
@@ -249,7 +344,15 @@ fn dispatch(context: &ServeContext, id: Value, method: &str, params: &Value) -> 
     }
 }
 
-fn initialize_result(context: &ServeContext, params: &Value) -> Value {
+fn initialize_result(startup: Startup<'_>, params: &Value) -> Value {
+    let binding = match startup {
+        Startup::Ready(context) => context.binding.describe(&context.repo, &context.repo_path),
+        Startup::Failed(error) => json!({"status": "degraded", "reason": error.message()}),
+        Startup::Pending => json!({
+            "status": "pending",
+            "reason": "still reading committed runs; the first tool call waits for the result",
+        }),
+    };
     let requested = params["protocolVersion"]
         .as_str()
         .unwrap_or(PROTOCOL_VERSION);
@@ -263,7 +366,7 @@ fn initialize_result(context: &ServeContext, params: &Value) -> Value {
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": "code-intel", "version": env!("CARGO_PKG_VERSION")},
         "instructions": INSTRUCTIONS,
-        "repositoryBinding": context.binding.describe(&context.repo, &context.repo_path),
+        "repositoryBinding": binding,
     })
 }
 
@@ -291,19 +394,23 @@ fn tools_call(context: &ServeContext, id: Value, params: &Value) -> Value {
         .unwrap_or_else(|| json!({}));
     match handlers::call(context, name, &arguments) {
         Ok(payload) => success(id, tool_result(&payload, false)),
-        Err(error) => success(
-            id,
-            tool_result(
-                &json!({
-                    "schema": "code-intel-mcp-tool-error.v1",
-                    "tool": name,
-                    "error": recovery(context, &error),
-                    "projectError": error.to_value(),
-                }),
-                true,
-            ),
-        ),
+        Err(error) => {
+            let message = recovery(context, &error);
+            success(id, tool_error(&params["name"], message, &error))
+        }
     }
+}
+
+fn tool_error(tool: &Value, message: String, error: &ProjectError) -> Value {
+    tool_result(
+        &json!({
+            "schema": "code-intel-mcp-tool-error.v1",
+            "tool": tool,
+            "error": message,
+            "projectError": error.to_value(),
+        }),
+        true,
+    )
 }
 
 /// The refusal plus the step that actually clears it. Re-running the pipeline

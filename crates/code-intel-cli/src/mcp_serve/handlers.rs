@@ -47,10 +47,35 @@ pub(super) fn call(
 }
 
 fn code_context(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
-    expect_keys(arguments, &["query"])?;
+    expect_keys(arguments, &["query", "engine"])?;
     let query = required_text(arguments, "query")?;
-    crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
-        .map_err(ProjectError::contract)
+    match optional_text(arguments, "engine")?.as_deref() {
+        None | Some("keyword") => {
+            crate::code_search::search(&context.repo_path, &query).map_err(ProjectError::usage)
+        }
+        Some("codegraph") => {
+            crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
+                .map(served_exploration)
+                .map_err(ProjectError::contract)
+        }
+        Some(other) => Err(ProjectError::usage(format!(
+            "engine must be keyword or codegraph, got {other}"
+        ))),
+    }
+}
+
+/// `explore` as an agent reads it. The raw engine output repeats `result`, and
+/// the admission record is audit material that is already on disk under
+/// `artifactRoot`; together they were four fifths of the answer (#575).
+fn served_exploration(mut result: Value) -> Value {
+    if let Some(fields) = result.as_object_mut() {
+        fields.remove("rawOutput");
+    }
+    result["admission"] = json!({
+        "status": result["admission"]["status"],
+        "domainVerdict": result["admission"]["domainVerdict"],
+    });
+    result
 }
 
 fn gate_verdict(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {

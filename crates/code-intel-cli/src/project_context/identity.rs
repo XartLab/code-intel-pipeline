@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::ProjectError;
-use crate::artifact_index::{self, IndexError};
+use crate::artifact_index::{IndexError, SnapshotCatalog};
+use crate::artifact_ref::{self, ArtifactError};
 use crate::committed_evidence::{self, EvidenceError};
 use crate::snapshot;
 
@@ -94,23 +95,14 @@ pub(super) fn resolve_repository_key(
         return Ok(preferred.to_string());
     }
     let requested_git = git_identity(requested_root)?;
-    let index = artifact_index::rebuild(artifact_root).map_err(map_index_error)?;
-    let repos = index["entries"]
-        .as_array()
-        .expect("A08 index entries")
-        .iter()
-        .filter_map(|entry| entry["repo"].as_str())
-        .collect::<Vec<_>>();
-    if repos.is_empty() {
-        return Ok(preferred.to_string());
-    }
+    let catalog = SnapshotCatalog::latest(artifact_root, None).map_err(map_index_error)?;
 
     let mut preferred_exists = false;
     let mut matches = Vec::new();
-    for repo in repos {
+    for (repo, runs) in &catalog.admitted {
         preferred_exists |= repo == preferred;
-        let evidence = committed_evidence::load(artifact_root, repo).map_err(map_evidence_error)?;
-        let recorded = recorded_identity(&evidence)?;
+        let entry = runs.last().expect("admitted repositories have a run");
+        let recorded = entry_identity(artifact_root, repo, entry)?;
         let matched = if is_git_identity(&recorded.repo_identity) {
             requested_git
                 .as_ref()
@@ -283,16 +275,51 @@ pub(super) fn bind_evidence(
     )))
 }
 
+/// The identity a catalog entry recorded, read from its snapshot artifact
+/// alone; the catalog already validated the rest of the run.
+fn entry_identity(
+    artifact_root: &Path,
+    repo: &str,
+    entry: &Value,
+) -> Result<RecordedIdentity, ProjectError> {
+    let reference = entry["artifactRefs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|artifact| artifact["type"] == "repository.snapshot")
+        .ok_or_else(missing_snapshot)?;
+    let run_root = artifact_root
+        .join(repo)
+        .join(entry["run"].as_str().expect("A08 entry run"));
+    let verified = artifact_ref::verify_inputs(
+        &Value::Array(vec![reference.clone()]),
+        Some(&run_root),
+        entry["snapshotIdentity"]
+            .as_str()
+            .expect("A08 entry snapshot identity"),
+    )
+    .map_err(|error| match error {
+        ArtifactError::Contract(message) => ProjectError::contract(message),
+        ArtifactError::Io(message) => ProjectError::host_io(message),
+    })?;
+    parse_identity(verified[0].bytes())
+}
+
+fn missing_snapshot() -> ProjectError {
+    ProjectError::contract("repository binding requires repository.snapshot evidence")
+}
+
 fn recorded_identity(
     evidence: &committed_evidence::CommittedEvidence,
 ) -> Result<RecordedIdentity, ProjectError> {
-    let expected = evidence
+    let (_, snapshot) = evidence
         .artifact("repository.snapshot")
-        .ok_or_else(|| {
-            ProjectError::contract("repository binding requires repository.snapshot evidence")
-        })?
-        .1;
-    let expected: Value = serde_json::from_slice(expected.bytes()).map_err(|error| {
+        .ok_or_else(missing_snapshot)?;
+    parse_identity(snapshot.bytes())
+}
+
+fn parse_identity(snapshot: &[u8]) -> Result<RecordedIdentity, ProjectError> {
+    let expected: Value = serde_json::from_slice(snapshot).map_err(|error| {
         ProjectError::contract(format!("repository snapshot is invalid JSON: {error}"))
     })?;
     let repo_identity = expected["snapshot"]["repoIdentity"]

@@ -645,6 +645,44 @@ fn catalog_keeps_every_admitted_run_and_a_newer_refused_run_never_becomes_latest
     );
 }
 
+/// Validating a run re-hashes everything it published, so selecting one
+/// repository's authority must not read the others, or its own history (#575).
+#[test]
+fn selecting_an_authority_reads_one_repository_down_to_its_newest_admitted_run() {
+    let tree = TempDir::new("latest");
+    for (repo, runs) in [("repo-a", 4), ("repo-b", 1)] {
+        fs::create_dir_all(tree.path().join(repo).join("run-000-legacy")).unwrap();
+        for run in 1..=runs {
+            committed_repo(
+                tree.path(),
+                repo,
+                &format!("run-{run:03}"),
+                &format!("dag-v1:aabb{run:02}"),
+            );
+        }
+    }
+    let newest = tree.path().join("repo-a/run-004/run-complete.json");
+    fs::write(newest, b"{}").unwrap();
+
+    let catalog = artifact_index::SnapshotCatalog::latest(tree.path(), Some("repo-a")).unwrap();
+
+    let read = |catalog: &artifact_index::SnapshotCatalog| {
+        let admitted = catalog.admitted.values().flatten();
+        admitted
+            .chain(&catalog.diagnostics)
+            .map(|item| format!("{}/{}", item["repo"], item["run"]).replace('"', ""))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&catalog), ["repo-a/run-003", "repo-a/run-004"]);
+    let every = artifact_index::SnapshotCatalog::latest(tree.path(), None).unwrap();
+    assert_eq!(
+        read(&every),
+        ["repo-a/run-003", "repo-b/run-001", "repo-a/run-004"]
+    );
+    let full = artifact_index::SnapshotCatalog::build(tree.path()).unwrap();
+    assert_eq!(every.to_index()["entries"], full.to_index()["entries"]);
+}
+
 #[test]
 fn rebuild_and_incremental_are_byte_equivalent_and_stably_sorted() {
     let tree = TempDir::new("equivalence");

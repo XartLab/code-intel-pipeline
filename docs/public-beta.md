@@ -44,15 +44,16 @@ Prerequisites for the native binary: `git` and `rg` (ripgrep) are required;
 toolchain.
 
 1. Download `code-intel-pipeline-v0.7.1-<platform>.zip` and its `.sha256` from
-   [GitHub Releases](https://github.com/2233admin/code-intel-pipeline/releases)
+   [GitHub Releases](https://github.com/XartLab/code-intel-pipeline/releases)
    (`<platform>` is `windows`, `macos`, or `linux`).
 2. Verify the checksum (`sha256sum -c`, `shasum -a 256 -c`, or
    `certutil -hashfile <zip> SHA256` on Windows).
-3. Verify the build provenance attestation (requires `gh` 2.49+). The same
-   check applies to all three platform ZIPs:
+3. For `v0.7.2-beta.7` and newer, verify the build provenance attestation
+   (requires `gh` 2.49+). `v0.7.1` has none, so its checksum is the only check.
+   The same command applies to all three platform ZIPs:
 
 ```bash
-gh attestation verify ./code-intel-pipeline-v0.7.1-<platform>.zip --repo 2233admin/code-intel-pipeline
+gh attestation verify ./code-intel-pipeline-v0.7.2-beta.9-<platform>.zip --repo XartLab/code-intel-pipeline
 ```
 
    The release workflow signs every ZIP with GitHub Artifact Attestations
@@ -122,7 +123,7 @@ use them with the stable ZIP.
 - The Skill's `scripts/bootstrap.py` ends by running the release's own
   `bin/code-intel setup`, so it has the same requirement. On its default stable
   channel only the real install is rejected, with "This release predates
-  `code-intel setup`"; `--dry-run` still succeeds. Use `--version v0.7.2-beta.8 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only
+  `code-intel setup`"; `--dry-run` still succeeds. Use `--version v0.7.2-beta.9 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only
   when the user explicitly asks for it.
 - `code-intel status <repo>` and `code-intel query <repo> ...` exist only in
   current source builds and newer prereleases.
@@ -130,8 +131,8 @@ use them with the stable ZIP.
 With such a build, review the plan first, then install:
 
 ```bash
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --dry-run --json   # review the plan
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.9 --channel prerelease --dry-run --json   # review the plan
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.9 --channel prerelease --json
 ```
 
 or, from an extracted `v0.7.2-beta.7`-or-newer package:
@@ -145,8 +146,9 @@ or, from an extracted `v0.7.2-beta.7`-or-newer package:
 links it into `~/.claude/skills` and `~/.codex/skills`, registers
 `code-intel serve --mcp` as a user-level MCP server through the `claude` and
 `codex` CLIs when they are on `PATH` (an existing `code-intel` entry is kept),
-then runs doctor. `--no-modify-path`, `--no-skills`, `--no-mcp`, `--no-codegraph` and
-`--skip-doctor` skip those steps; add
+then runs doctor. `--no-modify-path`, `--no-skills`, `--no-mcp` and
+`--skip-doctor` skip those steps; `--with-codegraph` also downloads the optional
+CodeGraph engine for call relationships; add
 `--language zh|en` to record the repo's report language. Missing external
 tools are reported with an install command; setup never installs system
 tools. Re-running it is idempotent. After `setup` and a new terminal,

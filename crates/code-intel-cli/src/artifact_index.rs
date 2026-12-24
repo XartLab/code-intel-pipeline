@@ -178,67 +178,39 @@ pub(crate) struct SnapshotCatalog {
 
 impl SnapshotCatalog {
     pub(crate) fn build(artifact_root: &Path) -> Result<Self, IndexError> {
+        Self::scan(artifact_root, None, false)
+    }
+
+    /// Only what selecting an authority needs: runs are validated newest first
+    /// and older ones are left unread once a repository has an admitted run.
+    /// `only` limits the scan to one repository. Validating a run re-hashes
+    /// every artifact it published, so reading the rest made each query cost
+    /// as much as the whole history (#575).
+    pub(crate) fn latest(artifact_root: &Path, only: Option<&str>) -> Result<Self, IndexError> {
+        Self::scan(artifact_root, only, true)
+    }
+
+    fn scan(
+        artifact_root: &Path,
+        only: Option<&str>,
+        latest_only: bool,
+    ) -> Result<Self, IndexError> {
         let mut admitted: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         let mut diagnostics = Vec::new();
         for repo in child_directories(artifact_root)? {
             let repo_name = file_name(&repo)?;
-            for run in child_directories(&repo)? {
-                let run_name = file_name(&run)?;
-                if is_staging_name(&run_name) {
-                    diagnostics.push(diagnostic(
-                        &repo_name,
-                        &run_name,
-                        "staging",
-                        "run directory is staging and has no publication authority",
-                    ));
-                    continue;
-                }
-                match run_commit::validate_committed_run(&run) {
-                    Ok((marker, manifest)) => {
-                        let outcome = manifest["outcome"]
-                            .as_str()
-                            .expect("validated run manifest outcome");
-                        if outcome != "completed" {
-                            diagnostics.push(diagnostic(
-                            &repo_name,
-                            &run_name,
-                            "non_completed",
-                            &format!(
-                                "committed audit run outcome is {outcome}; only completed runs are query authority"
-                            ),
-                        ));
-                            continue;
+            if only.is_some_and(|only| only != repo_name) {
+                continue;
+            }
+            for run in child_directories(&repo)?.into_iter().rev() {
+                match inspect_run(&repo_name, &run)? {
+                    Ok(entry) => {
+                        admitted.entry(repo_name.clone()).or_default().push(entry);
+                        if latest_only {
+                            break;
                         }
-                        if !is_repository_iteration(&run, &repo_name, &run_name, &marker, &manifest)
-                        {
-                            diagnostics.push(diagnostic(
-                            &repo_name,
-                            &run_name,
-                            "non_repository_iteration",
-                            "committed run has no uniquely verified repository.iteration provenance bound to its authority path",
-                        ));
-                            continue;
-                        }
-                        admitted
-                            .entry(repo_name.clone())
-                            .or_default()
-                            .push(entry(&repo_name, &run_name, &marker, &manifest));
                     }
-                    Err(error) => {
-                        let marker_exists = run.join("run-complete.json").is_file();
-                        let (classification, reason) = if marker_exists {
-                            (
-                                "forged",
-                                "completion marker or its manifest/Artifact Refs failed validation",
-                            )
-                        } else if run.join("objects").is_dir() {
-                            ("incomplete", "A07 completion marker is absent")
-                        } else {
-                            ("legacy", "legacy run has no A07 completion marker")
-                        };
-                        let _ = error;
-                        diagnostics.push(diagnostic(&repo_name, &run_name, classification, reason));
-                    }
+                    Err(diagnostic) => diagnostics.push(diagnostic),
                 }
             }
         }
@@ -263,6 +235,49 @@ impl SnapshotCatalog {
             "diagnostics": self.diagnostics,
         })
     }
+}
+
+/// One publication: its catalog entry, or the diagnostic that refuses it.
+fn inspect_run(repo: &str, run: &Path) -> Result<Result<Value, Value>, IndexError> {
+    let run_name = file_name(run)?;
+    let refuse =
+        |classification, reason: &str| Ok(Err(diagnostic(repo, &run_name, classification, reason)));
+    if is_staging_name(&run_name) {
+        return refuse(
+            "staging",
+            "run directory is staging and has no publication authority",
+        );
+    }
+    let Ok((marker, manifest)) = run_commit::validate_committed_run(run) else {
+        return if run.join("run-complete.json").is_file() {
+            refuse(
+                "forged",
+                "completion marker or its manifest/Artifact Refs failed validation",
+            )
+        } else if run.join("objects").is_dir() {
+            refuse("incomplete", "A07 completion marker is absent")
+        } else {
+            refuse("legacy", "legacy run has no A07 completion marker")
+        };
+    };
+    let outcome = manifest["outcome"]
+        .as_str()
+        .expect("validated run manifest outcome");
+    if outcome != "completed" {
+        return refuse(
+            "non_completed",
+            &format!(
+                "committed audit run outcome is {outcome}; only completed runs are query authority"
+            ),
+        );
+    }
+    if !is_repository_iteration(run, repo, &run_name, &marker, &manifest) {
+        return refuse(
+            "non_repository_iteration",
+            "committed run has no uniquely verified repository.iteration provenance bound to its authority path",
+        );
+    }
+    Ok(Ok(entry(repo, &run_name, &marker, &manifest)))
 }
 
 fn is_repository_iteration(

@@ -3,9 +3,9 @@
 //! The Skill's `bootstrap.py` downloads, verifies and extracts a release, then
 //! runs the release's own binary with `setup` (#401, DR-0018). Setup installs
 //! the binary into the bin directory, persists `PATH` and `CODE_INTEL_HOME`,
-//! installs the Skill for agents, registers the MCP server with them, downloads
-//! the reviewed CodeGraph engine behind `get_code_context`, optionally
-//! records the repository language, and ends with the doctor probe. Missing
+//! installs the Skill for agents, registers the MCP server with them, optionally
+//! downloads the reviewed CodeGraph engine and records the repository
+//! language, and ends with the doctor probe. Missing
 //! external tools are reported with an install command, never installed: the
 //! install itself still succeeds.
 
@@ -113,7 +113,7 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         modify_path: true,
         skills: true,
         mcp: true,
-        codegraph: true,
+        codegraph: false,
         doctor: true,
         json: false,
     };
@@ -159,6 +159,11 @@ fn parse(raw: &[String]) -> Result<Options, String> {
                 options.mcp = false;
                 1
             }
+            "--with-codegraph" => {
+                options.codegraph = true;
+                1
+            }
+            // The default since beta.9; beta.8 instructions still pass it.
             "--no-codegraph" => {
                 options.codegraph = false;
                 1
@@ -297,6 +302,36 @@ fn setup(options: &Options, platform: &str, release_root: &Path) -> Value {
     })
 }
 
+/// Windows refuses to overwrite a program that is running, and an agent keeps
+/// `serve --mcp` running all day, but it does allow renaming one (#575). The
+/// old copy steps aside and the next install removes it.
+fn replace_binary(staging: &Path, destination: &Path) -> std::io::Result<()> {
+    let retired = |suffix: &str| destination.with_extension(format!("old{suffix}"));
+    if let (Some(bin), Some(prefix)) = (destination.parent(), retired("").file_name()) {
+        let prefix = prefix.to_string_lossy().into_owned();
+        for entry in fs::read_dir(bin)?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                // One that is still running stays until a later install.
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    let Err(refused) = fs::rename(staging, destination) else {
+        return Ok(());
+    };
+    let aside = retired(&format!("-{}", std::process::id()));
+    let replaced = fs::rename(destination, &aside).and_then(|()| {
+        fs::rename(staging, destination).inspect_err(|_| {
+            let _ = fs::rename(&aside, destination);
+        })
+    });
+    if replaced.is_err() {
+        let _ = fs::remove_file(staging);
+        return Err(refused);
+    }
+    Ok(())
+}
+
 fn install_binary(platform: &str, release_root: &Path, bin: &Path) -> Action {
     let name = paths::binary_name(platform);
     let source = release_root.join("bin").join(&name);
@@ -325,7 +360,7 @@ fn install_binary(platform: &str, release_root: &Path, bin: &Path) -> Action {
         let staging = bin.join(format!(".{name}.staging-{}", std::process::id()));
         fs::write(&staging, &bytes)?;
         make_executable(&staging)?;
-        fs::rename(&staging, &destination)
+        replace_binary(&staging, &destination)
     });
     match copied {
         Ok(()) => Action::installed("binary", &destination.display().to_string()),

@@ -10,8 +10,9 @@ mod common;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn locate_on_path(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
@@ -23,6 +24,18 @@ fn locate_on_path(name: &str) -> PathBuf {
         .map(|dir| dir.join(&exe))
         .find(|candidate| candidate.is_file())
         .unwrap_or_else(|| panic!("{name} must be on PATH for this smoke"))
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create copy");
+    for entry in fs::read_dir(from).expect("read tree").flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("copy file");
+        }
+    }
 }
 
 /// PATH exposing only `git` and `rg`: the minimal host the native core path
@@ -327,7 +340,6 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
             "--no-modify-path",
             "--no-skills",
             "--no-mcp",
-            "--no-codegraph",
             "--skip-doctor",
             "--json",
         ],
@@ -350,4 +362,45 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
     let (code, stdout, stderr) = run(&installed, &["."]);
     assert_eq!(code, Some(0), "second run:\n{stdout}\n{stderr}");
     assert!(stdout.contains("[PASS]"), "{stdout}");
+
+    // Other repositories' history must not hold up the handshake (#575). Real
+    // clients keep stdin open and give up after about 30 seconds.
+    let artifacts = PathBuf::from(report["paths"]["artifactRoot"].as_str().unwrap());
+    let authority = artifacts.join("repo");
+    for copy in 0..40 {
+        copy_tree(&authority, &artifacts.join(format!("other-{copy}")));
+    }
+    let started = std::time::Instant::now();
+    let mut server = Command::new(&installed)
+        .args(["serve", "--mcp"])
+        .current_dir(&repo)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("LOCALAPPDATA", home.join("AppData/Local"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("CODE_INTEL_HOME")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start the installed MCP server");
+    let mut stdin = server.stdin.take().unwrap();
+    let mut answers = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |request: &str| {
+        writeln!(stdin, "{request}").expect("write request");
+        answers.next().expect("an answer").expect("read answer")
+    };
+    let hello = ask(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#);
+    assert!(hello.contains("repositoryBinding"), "{hello}");
+    let waited = started.elapsed();
+    assert!(waited.as_secs() < 20, "initialize took {waited:?}");
+    let found = ask(
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_code_context","arguments":{"query":"load"}}}"#,
+    );
+    assert!(found.contains("src/load.js"), "{found}");
+    println!(
+        "initialize {waited:?}, get_code_context {:?}",
+        started.elapsed()
+    );
+    drop(stdin);
+    server.wait().expect("server exits with its client");
 }

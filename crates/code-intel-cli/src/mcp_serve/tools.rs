@@ -149,18 +149,19 @@ fn change_impact() -> Value {
 fn code_context() -> Value {
     json!({
         "name": "get_code_context",
-        "title": "Explore snapshot-bound code context",
-        "description": "Query the optional local CodeGraph provider for relevant source, call \
-    paths and blast radius in this server's checkout. First initialize with \
-    code-intel provider codegraph index --repo <checkout>; after source changes, explicitly \
-    run code-intel provider codegraph sync --repo <checkout>. This tool never indexes or \
-    changes source. It writes local evidence artifacts and admits them as partial/unknown: \
-    inferred relationships and test candidates are advisory, never gate verdicts. An \
-    unavailable provider or an unbound/stale graph is a visible error, not an empty graph.",
+        "title": "Find the code that answers a question",
+        "description": "Search this server's live checkout and return the source passages that \
+    best match a question, a phrase or a symbol name, with path and line range. Needs no index \
+    and reads the files as they are now, including uncommitted edits. Set engine to codegraph \
+    for callers, callees and call paths; that needs the optional engine (code-intel provider \
+    codegraph install) and a current index (code-intel provider codegraph index --repo \
+    <checkout>, then sync after edits), and says which command to run when either is missing. \
+    Every answer is advisory and never a gate verdict.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "minLength": 1, "description": "A symbol, file, flow or code question within this checkout."}
+                "query": {"type": "string", "minLength": 1, "description": "A symbol, file, flow or code question within this checkout."},
+                "engine": {"type": "string", "enum": ["keyword", "codegraph"], "default": "keyword", "description": "keyword searches the source text; codegraph follows call relationships."}
             },
             "required": ["query"],
             "additionalProperties": false

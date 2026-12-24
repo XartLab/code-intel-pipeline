@@ -606,7 +606,7 @@ fn render_primary_summary(output: &Value) -> String {
     format!("{}\n", lines.join("\n"))
 }
 
-/// Keep `get_code_context` answering for this repository. The index is advisory
+/// Keep an installed CodeGraph engine current for this repository. The index is advisory
 /// (DR-0017), so nothing here changes the run's result or exit code, and the
 /// notes go to stderr; a successful `--json` run keeps stderr empty.
 fn refresh_code_context(arguments: &PrimaryArgs) -> String {
@@ -617,12 +617,8 @@ fn refresh_code_context(arguments: &PrimaryArgs) -> String {
     );
     match refreshed {
         _ if arguments.json => String::new(),
-        Ok(true) => String::new(),
-        Ok(false) => format!(
-            "Note: get_code_context is off until its engine is installed: {}\n",
-            crate::codegraph_provider::INSTALL_COMMAND
-        ),
-        Err(error) => format!("Note: get_code_context has no current index: {error}\n"),
+        Ok(()) => String::new(),
+        Err(error) => format!("Note: the CodeGraph index is not current: {error}\n"),
     }
 }
 
