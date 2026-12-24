@@ -36,12 +36,20 @@ pub(crate) fn adopt_installed_release() {
     }
     let root = std::env::current_exe()
         .ok()
-        .and_then(|exe| fs::read_to_string(exe.with_file_name(RELEASE_ROOT_FILE)).ok())
-        .map(|text| PathBuf::from(text.trim()))
-        .filter(|root| root.is_dir());
+        .and_then(|exe| recorded_release(&exe.with_file_name(RELEASE_ROOT_FILE)));
     if let Some(root) = root {
         std::env::set_var("CODE_INTEL_HOME", root);
     }
+}
+
+/// The recorded release, if it still works: the shared DR-0003 probe rejects
+/// one that was moved, deleted or gutted. A relative path would resolve against
+/// the repository under analysis, so it is never used.
+fn recorded_release(file: &Path) -> Option<PathBuf> {
+    let root = PathBuf::from(fs::read_to_string(file).ok()?.trim());
+    let manifest = root.join("orchestration").join("integrations.json");
+    (root.is_absolute() && crate::capability::manifest_entrypoints_resolve(&manifest))
+        .then_some(root)
 }
 
 #[derive(Debug)]
@@ -429,4 +437,34 @@ fn render_human(result: &Value) -> String {
         }
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_working_absolute_release_is_adopted() {
+        let dir = std::env::temp_dir().join(format!(
+            "code-intel-setup-release-root-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(RELEASE_ROOT_FILE);
+        assert_eq!(recorded_release(&file), None, "no record");
+
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .to_path_buf();
+        fs::write(&file, checkout.display().to_string()).unwrap();
+        assert_eq!(recorded_release(&file), Some(checkout));
+
+        fs::write(&file, dir.display().to_string()).unwrap();
+        assert_eq!(recorded_release(&file), None, "directory without a release");
+        fs::write(&file, "../..").unwrap();
+        assert_eq!(recorded_release(&file), None, "relative path");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
