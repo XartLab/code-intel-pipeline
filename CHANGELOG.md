@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **装了 `gh` 2.49+ 也能安装**：安装脚本改用仓库现在的名字核对构建来源；之前用旧名字，新版本全部被拒绝。
 - **有 agent 在用时也能升级**：Windows 上正在运行的 `code-intel.exe` 会先改名让位，下次安装时删除。
 - **历史记录多时 MCP 不再连接超时**：查询只校验所需的那次运行，不再每次重读全部历史；5 秒内没准备好就先应答客户端。
+- **当前分支和已有记录对不上时 MCP 仍能启动**：证据类工具照旧拒绝，`get_code_context` 不受影响；之前整个服务直接退出。
 - **`get_code_context` 查 CodeGraph 时不再重复返回内容**：去掉引擎原始输出和审计记录，约为原来的五分之一。
 
 ## [0.7.2-beta.8] — 2026-12-24

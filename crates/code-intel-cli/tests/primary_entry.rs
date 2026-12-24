@@ -462,20 +462,29 @@ fn stable_wrapper_publishes_a_completed_run_then_keeps_a_failed_one_out_of_the_i
         "divergent query did not fail closed: {divergent_error}"
     );
 
-    let divergent_mcp = common::cli()
-        .args(["serve", "--mcp", "--repo-path"])
-        .arg(&divergent)
-        .args(["--artifact-root"])
-        .arg(&artifacts)
-        .output()
-        .expect("start MCP against divergent linked worktree");
-    assert_eq!(divergent_mcp.status.code(), Some(65));
-    assert!(divergent_mcp.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&divergent_mcp.stderr).contains("repository identity mismatch"),
-        "MCP did not fail closed: {}",
-        String::from_utf8_lossy(&divergent_mcp.stderr)
+    // Evidence is refused, while searching this checkout's own source works.
+    let divergent_mcp = mcp_session(
+        &divergent,
+        &artifacts,
+        &[
+            serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                "name":"get_facts","arguments":{}}}),
+            serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "name":"get_code_context","arguments":{"query":"fn"}}}),
+            serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name":"get_code_context","arguments":{"query":"fixture source function"}}}),
+        ],
     );
+    assert_eq!(divergent_mcp[0]["result"]["isError"], true);
+    assert!(
+        divergent_mcp[0]
+            .to_string()
+            .contains("repository identity mismatch"),
+        "MCP did not fail closed: {}",
+        divergent_mcp[0]
+    );
+    assert_eq!(divergent_mcp[1]["result"]["isError"], true, "too short");
+    assert_eq!(divergent_mcp[2]["result"]["isError"], false);
 
     let unrelated = root.join("unrelated-lineage").join("fixture-repo");
     std::fs::create_dir_all(unrelated.join("src")).expect("create unrelated repository");

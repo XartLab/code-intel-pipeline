@@ -320,16 +320,21 @@ fn replace_binary(staging: &Path, destination: &Path) -> std::io::Result<()> {
         return Ok(());
     };
     let aside = retired(&format!("-{}", std::process::id()));
-    let replaced = fs::rename(destination, &aside).and_then(|()| {
-        fs::rename(staging, destination).inspect_err(|_| {
-            let _ = fs::rename(&aside, destination);
-        })
-    });
-    if replaced.is_err() {
+    if fs::rename(destination, &aside).is_err() {
         let _ = fs::remove_file(staging);
         return Err(refused);
     }
-    Ok(())
+    let Err(error) = fs::rename(staging, destination) else {
+        return Ok(());
+    };
+    let _ = fs::remove_file(staging);
+    match fs::rename(&aside, destination) {
+        Ok(()) => Err(error),
+        Err(_) => Err(std::io::Error::other(format!(
+            "{error}; the previous binary is at {}",
+            aside.display()
+        ))),
+    }
 }
 
 fn install_binary(platform: &str, release_root: &Path, bin: &Path) -> Action {

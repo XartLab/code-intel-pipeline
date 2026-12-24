@@ -15,8 +15,9 @@
 //! evidence artifacts, not source. Gate verdicts remain in the CLI and CI paths.
 
 use std::env;
+use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -76,9 +77,9 @@ pub(super) struct ServeContext {
 /// What the server knows about its repository when a message arrives.
 #[derive(Clone, Copy)]
 pub(super) enum Startup<'a> {
-    Pending,
+    Pending(&'a Path),
     Ready(&'a ServeContext),
-    Failed(&'a ProjectError),
+    Failed(&'a Path, &'a ProjectError),
 }
 
 impl<'a> From<&'a ServeContext> for Startup<'a> {
@@ -89,18 +90,24 @@ impl<'a> From<&'a ServeContext> for Startup<'a> {
 
 /// The context being resolved on its own thread, and its result once known.
 struct Resolution {
+    repo_path: PathBuf,
     pending: Receiver<Result<ServeContext, ProjectError>>,
     done: Option<Result<ServeContext, ProjectError>>,
 }
 
 impl Resolution {
     fn start(arguments: ServeArguments) -> Self {
+        // `resolve` reports a path that cannot be read; this copy only serves
+        // the search that does not depend on its result.
+        let repo_path = arguments.repo_path.clone().unwrap_or_else(|| ".".into());
+        let repo_path = fs::canonicalize(&repo_path).unwrap_or(repo_path);
         let (sender, pending) = mpsc::channel();
         thread::spawn(move || {
             // The receiver is gone only when the client already disconnected.
             let _ = sender.send(arguments.resolve());
         });
         Self {
+            repo_path,
             pending,
             done: None,
         }
@@ -120,9 +127,9 @@ impl Resolution {
 
     fn state(&self) -> Startup<'_> {
         match &self.done {
-            None => Startup::Pending,
+            None => Startup::Pending(&self.repo_path),
             Some(Ok(context)) => Startup::Ready(context),
-            Some(Err(error)) => Startup::Failed(error),
+            Some(Err(error)) => Startup::Failed(&self.repo_path, error),
         }
     }
 }
@@ -137,8 +144,11 @@ pub(crate) fn run_raw(raw: &[String]) -> i32 {
         Err(error) => return refuse(&error),
     };
     resolution.wait(STARTUP_GRACE);
-    if let Startup::Failed(error) = resolution.state() {
-        return refuse(error);
+    // Evidence that belongs to another checkout is refused tool by tool, so
+    // that searching this one still works; a bad invocation ends the server.
+    match resolution.state() {
+        Startup::Failed(_, error) if error.kind() != "contract" => return refuse(error),
+        _ => {}
     }
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -266,8 +276,7 @@ fn serve(
         if trimmed.is_empty() {
             continue;
         }
-        // Only a tool needs the repository, so only a tool waits for it.
-        resolution.wait(if trimmed.contains("\"tools/call\"") {
+        resolution.wait(if needs_evidence(trimmed) {
             Duration::MAX
         } else {
             Duration::ZERO
@@ -285,6 +294,12 @@ fn serve(
             .flush()
             .map_err(|error| format!("flush MCP stdout: {error}"))?;
     }
+}
+
+fn needs_evidence(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_ok_and(|message| {
+        message["method"] == "tools/call" && !handlers::is_live_search(&message["params"])
+    })
 }
 
 /// One request in, at most one response out.
@@ -329,11 +344,26 @@ fn dispatch(startup: Startup<'_>, id: Value, method: &str, params: &Value) -> Va
         "tools/list" => success(id, json!({ "tools": tools::descriptors() })),
         "tools/call" => match startup {
             Startup::Ready(context) => tools_call(context, id, params),
-            Startup::Failed(error) => success(
+            Startup::Pending(root) | Startup::Failed(root, _)
+                if handlers::is_live_search(params) =>
+            {
+                let arguments = params.get("arguments").cloned();
+                let answer = handlers::live_search(root, &arguments.unwrap_or_else(|| json!({})));
+                success(
+                    id,
+                    match answer {
+                        Ok(payload) => tool_result(&payload, false),
+                        Err(error) => {
+                            tool_error(&params["name"], error.message().to_string(), &error)
+                        }
+                    },
+                )
+            }
+            Startup::Failed(_, error) => success(
                 id,
                 tool_error(&params["name"], error.message().to_string(), error),
             ),
-            Startup::Pending => failure(id, -32603, "the repository is still being resolved"),
+            Startup::Pending(_) => failure(id, -32603, "the repository is still being resolved"),
         },
         // Declared empty rather than unimplemented: a client that probes these
         // during handshake should see "this server has none", not an error it
@@ -348,10 +378,10 @@ fn dispatch(startup: Startup<'_>, id: Value, method: &str, params: &Value) -> Va
 fn initialize_result(startup: Startup<'_>, params: &Value) -> Value {
     let binding = match startup {
         Startup::Ready(context) => context.binding.describe(&context.repo, &context.repo_path),
-        Startup::Failed(error) => json!({"status": "degraded", "reason": error.message()}),
-        Startup::Pending => json!({
+        Startup::Failed(_, error) => json!({"status": "degraded", "reason": error.message()}),
+        Startup::Pending(_) => json!({
             "status": "pending",
-            "reason": "still reading committed runs; the first tool call waits for the result",
+            "reason": "still reading committed runs; tools that need them wait for the result",
         }),
     };
     let requested = params["protocolVersion"]

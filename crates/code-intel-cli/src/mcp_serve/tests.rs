@@ -314,24 +314,40 @@ fn code_context_answers_in_a_directory_that_was_never_prepared() {
 /// A client gives up on a server that stays silent while it reads history.
 #[test]
 fn the_handshake_does_not_wait_for_committed_evidence() {
-    let initialize = super::handle_line(Startup::Pending, &request(1, "initialize", json!({})))
-        .expect("initialize response");
+    let fixture = Fixture::create("pending");
+    let root = fixture.0.as_path();
+    fs::write(root.join("ledger.py"), "def close_ledger():\n    pass\n").unwrap();
+    let initialize =
+        super::handle_line(Startup::Pending(root), &request(1, "initialize", json!({})))
+            .expect("initialize response");
     assert_eq!(
         initialize["result"]["repositoryBinding"]["status"],
         "pending"
     );
-    let listed = super::handle_line(Startup::Pending, &request(2, "tools/list", json!({})))
+    let listed = super::handle_line(Startup::Pending(root), &request(2, "tools/list", json!({})))
         .expect("tools/list response");
     assert!(!listed["result"]["tools"].as_array().unwrap().is_empty());
 
     let error = ProjectError::contract("ambiguous repository key");
     let refused = super::handle_line(
-        Startup::Failed(&error),
+        Startup::Failed(root, &error),
         &request(3, "tools/call", json!({"name": "get_facts"})),
     )
     .expect("tools/call response");
     assert_eq!(refused["result"]["isError"], true);
     assert_eq!(tool_payload(&refused)["error"], "ambiguous repository key");
+
+    // Searching the checkout depends on neither outcome.
+    let ask = json!({"name": "get_code_context", "arguments": {"query": "close_ledger"}});
+    for startup in [Startup::Pending(root), Startup::Failed(root, &error)] {
+        let found = super::handle_line(startup, &request(4, "tools/call", ask.clone()))
+            .expect("tools/call response");
+        assert_eq!(tool_payload(&found)["matches"][0]["path"], "ledger.py");
+    }
+    assert!(!super::needs_evidence(&request(5, "tools/call", ask)));
+    assert!(super::needs_evidence(
+        r#"{"id":6,"method":"tools\/call","params":{"name":"get_facts"}}"#
+    ));
 }
 
 /// The declared `1..=100` bound must hold for every tool that takes a limit,

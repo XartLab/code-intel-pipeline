@@ -45,6 +45,7 @@ const DEFINING_WORDS: &[&str] = &[
     "def",
     "enum",
     "fn",
+    "fun",
     "func",
     "function",
     "interface",
@@ -73,18 +74,21 @@ struct Window {
 
 /// `Err` means the query itself has nothing to search for.
 pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
-    let query = Query::parse(text)
-        .ok_or("query needs at least one word, identifier or phrase to search for")?;
-    let mut files = source_files(repo);
-    let truncated = files.len() > MAX_FILES;
+    let query =
+        Query::parse(text).ok_or("query needs a word or identifier of three letters or more")?;
+    let (mut files, mut truncated) = source_files(repo);
+    truncated |= files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
 
     let mut windows = Vec::new();
     let mut searched = 0;
+    let mut skipped = 0;
     for (index, path) in files.iter().enumerate() {
         if let Some(content) = read_source(&repo.join(path)) {
             searched += 1;
             query.scan(index, path, &content, &mut windows);
+        } else {
+            skipped += 1;
         }
     }
     let matches = render(repo, &files, rank(&windows, query.terms.len()));
@@ -94,6 +98,7 @@ pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
         "query": text,
         "authority": "advisory",
         "filesSearched": searched,
+        "filesSkipped": skipped,
         "fileLimitReached": truncated,
         "matches": matches,
     }))
@@ -265,8 +270,9 @@ fn render(repo: &Path, files: &[String], chosen: Vec<&Window>) -> Vec<Value> {
 }
 
 /// Tracked files plus new ones Git does not ignore; without Git, every source
-/// file outside hidden and dependency directories.
-fn source_files(repo: &Path) -> Vec<String> {
+/// file outside hidden and dependency directories. The flag reports an
+/// incomplete listing.
+fn source_files(repo: &Path) -> (Vec<String>, bool) {
     let listed = hardened_git::command(repo)
         .args([
             "ls-files",
@@ -278,18 +284,18 @@ fn source_files(repo: &Path) -> Vec<String> {
         .output()
         .ok()
         .filter(|output| output.status.success());
-    let paths: BTreeSet<String> = match listed {
-        Some(output) => String::from_utf8_lossy(&output.stdout)
+    if let Some(output) = listed {
+        let paths = String::from_utf8_lossy(&output.stdout)
             .split('\0')
+            .filter(|path| is_source(path))
             .map(str::to_string)
-            .collect(),
-        None => {
-            let mut paths = BTreeSet::new();
-            walk(repo, "", &mut paths);
-            paths
-        }
-    };
-    paths.into_iter().filter(|path| is_source(path)).collect()
+            .collect::<BTreeSet<_>>();
+        return (paths.into_iter().collect(), false);
+    }
+    let mut paths = BTreeSet::new();
+    walk(repo, "", &mut paths);
+    let full = paths.len() > MAX_FILES;
+    (paths.into_iter().collect(), full)
 }
 
 fn walk(directory: &Path, prefix: &str, paths: &mut BTreeSet<String>) {
@@ -298,7 +304,7 @@ fn walk(directory: &Path, prefix: &str, paths: &mut BTreeSet<String>) {
             continue;
         };
         let path = format!("{prefix}{name}");
-        if kind.is_file() {
+        if kind.is_file() && is_source(&path) {
             paths.insert(path);
         } else if kind.is_dir()
             && !name.starts_with('.')
@@ -306,7 +312,7 @@ fn walk(directory: &Path, prefix: &str, paths: &mut BTreeSet<String>) {
         {
             walk(&entry.path(), &format!("{path}/"), paths);
         }
-        if paths.len() > MAX_FILES * 4 {
+        if paths.len() > MAX_FILES {
             return;
         }
     }
@@ -357,23 +363,26 @@ fn each_word(text: &str, mut visit: impl FnMut(&str)) {
     let mut word = String::new();
     let mut previous = ' ';
     for c in text.chars().chain([' ']) {
-        let continues = (c.is_ascii_alphabetic()
-            && previous.is_ascii_alphabetic()
-            && !(previous.is_ascii_lowercase() && c.is_ascii_uppercase()))
-            || (c.is_ascii_digit() && previous.is_ascii_digit());
+        let continues =
+            (is_letter(c) && is_letter(previous) && !(previous.is_lowercase() && c.is_uppercase()))
+                || (c.is_ascii_digit() && previous.is_ascii_digit());
         if !continues {
-            if word.len() > 2 {
+            if word.chars().nth(2).is_some() {
                 visit(&word);
             }
             word.clear();
         }
-        if c.is_ascii_alphanumeric() {
-            word.push(c.to_ascii_lowercase());
+        if is_letter(c) || c.is_ascii_digit() {
+            word.extend(c.to_lowercase());
         } else if is_cjk(c) && is_cjk(previous) {
             visit(&format!("{previous}{c}"));
         }
         previous = c;
     }
+}
+
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && !is_cjk(c)
 }
 
 fn is_cjk(c: char) -> bool {
@@ -397,6 +406,7 @@ mod tests {
             ["parse", "http", "url", "load", "config", "256"]
         );
         assert_eq!(words("读取配置"), ["读取", "取配", "配置"]);
+        assert_eq!(words("Чтение файла"), ["чтение", "файла"]);
     }
 
     #[test]

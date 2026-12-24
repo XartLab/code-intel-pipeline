@@ -47,16 +47,28 @@ pub(super) fn call(
 }
 
 fn code_context(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
+    if arguments["engine"] != "codegraph" {
+        return live_search(&context.repo_path, arguments);
+    }
+    expect_keys(arguments, &["query", "engine"])?;
+    let query = required_text(arguments, "query")?;
+    crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
+        .map(served_exploration)
+        .map_err(ProjectError::contract)
+}
+
+/// The one tool call that reads only the checkout, so it neither waits for
+/// committed evidence nor fails with it.
+pub(super) fn is_live_search(params: &Value) -> bool {
+    params["name"] == "get_code_context" && params["arguments"]["engine"] != "codegraph"
+}
+
+pub(super) fn live_search(repo_path: &Path, arguments: &Value) -> Result<Value, ProjectError> {
     expect_keys(arguments, &["query", "engine"])?;
     let query = required_text(arguments, "query")?;
     match optional_text(arguments, "engine")?.as_deref() {
         None | Some("keyword") => {
-            crate::code_search::search(&context.repo_path, &query).map_err(ProjectError::usage)
-        }
-        Some("codegraph") => {
-            crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
-                .map(served_exploration)
-                .map_err(ProjectError::contract)
+            crate::code_search::search(repo_path, &query).map_err(ProjectError::usage)
         }
         Some(other) => Err(ProjectError::usage(format!(
             "engine must be keyword or codegraph, got {other}"
