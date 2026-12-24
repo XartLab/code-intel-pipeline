@@ -2,7 +2,7 @@
 //! module doc on `sentrux_evolution.rs` (the parent module this file is
 //! included into) for why this is split out.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 
 use super::sentrux_analysis;
 
+#[path = "repository_files.rs"]
+mod repository_files;
 #[path = "sentrux_coupling_policy.rs"]
 mod sentrux_coupling_policy;
 
@@ -275,39 +277,20 @@ fn pollution_signals(repo: &Path, ignored: &[String]) -> Vec<Value> {
     signals
 }
 
+/// Baselines at the root and beside the repository's own files. Only the
+/// directories are looked up, so a baseline that Git ignores is still found.
 fn scope_candidates(repo: &Path) -> Vec<Value> {
-    let mut found: Vec<PathBuf> = Vec::new();
-    let mut stack = vec![repo.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if found.len() >= 12 {
-            break;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.filter_map(|entry| entry.ok()) {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.file_name().and_then(|name| name.to_str()) != Some("baseline.json") {
-                continue;
-            }
-            let is_sentrux_baseline = path
-                .parent()
-                .and_then(|parent| parent.file_name())
-                .and_then(|name| name.to_str())
-                == Some(".sentrux");
-            if !is_sentrux_baseline {
-                continue;
-            }
-            found.push(path);
-            if found.len() >= 12 {
-                break;
-            }
-        }
+    let files = repository_files::list(repo);
+    let mut directories = BTreeSet::from([Path::new("")]);
+    for file in &files {
+        directories.extend(Path::new(file).ancestors().skip(1));
     }
+    let found: Vec<PathBuf> = directories
+        .into_iter()
+        .map(|directory| repo.join(directory).join(".sentrux").join("baseline.json"))
+        .filter(|baseline| baseline.is_file())
+        .take(12)
+        .collect();
     found
         .into_iter()
         .map(|baseline_path| {
@@ -725,6 +708,24 @@ mod tests {
             .find(|scenario| scenario["name"] == "scope_pollution_guard")
             .expect("pollution scenario present");
         assert_eq!(pollution_scenario["pass"], false);
+        fs::remove_dir_all(&repo).ok();
+    }
+
+    #[test]
+    fn scope_candidates_come_from_the_repositorys_own_directories() {
+        let repo = init_repo("scope-candidates");
+        fs::write(repo.join(".gitignore"), ".sentrux/\nenvs/\n").expect("gitignore");
+        for directory in ["", "src", "envs/other"] {
+            let baseline = repo.join(directory).join(".sentrux");
+            fs::create_dir_all(&baseline).expect("baseline dir");
+            fs::write(baseline.join("baseline.json"), "{}").expect("baseline");
+        }
+        let paths: Vec<Value> = scope_candidates(&repo)
+            .iter()
+            .map(|candidate| candidate["relative_path"].clone())
+            .collect();
+        assert_eq!(paths.len(), 2, "{paths:?}");
+        assert!(paths.contains(&json!("src")), "{paths:?}");
         fs::remove_dir_all(&repo).ok();
     }
 

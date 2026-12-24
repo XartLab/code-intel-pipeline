@@ -1,8 +1,10 @@
-use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::{json, Value};
+
+#[path = "repository_files.rs"]
+mod repository_files;
 
 pub(super) fn provider_discovery_json() -> Result<Value, String> {
     Ok(json!({
@@ -122,47 +124,22 @@ mod tests {
 pub(super) fn test_gaps_json(repo: &Path) -> Result<Value, String> {
     let mut source_files = 0_u64;
     let mut test_files = 0_u64;
-    let mut stack = vec![repo.to_path_buf()];
-    while let Some(directory) = stack.pop() {
-        for entry in fs::read_dir(&directory).map_err(|error| {
-            format!(
-                "read test inventory directory {}: {error}",
-                directory.display()
-            )
-        })? {
-            let entry = entry.map_err(|error| format!("read test inventory entry: {error}"))?;
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if entry
-                .file_type()
-                .map_err(|error| format!("inspect test inventory entry: {error}"))?
-                .is_dir()
-            {
-                if !matches!(name.as_str(), ".git" | "target" | "node_modules") {
-                    stack.push(path);
-                }
-                continue;
-            }
-            let extension = path
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or("");
-            if !matches!(
-                extension,
-                "rs" | "py" | "js" | "ts" | "tsx" | "go" | "java" | "cs"
-            ) {
-                continue;
-            }
-            let relative = path
-                .strip_prefix(repo)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .to_ascii_lowercase();
-            if relative.contains("test") || relative.contains("spec") {
-                test_files += 1;
-            } else {
-                source_files += 1;
-            }
+    for path in repository_files::list(repo) {
+        let extension = Path::new(&path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        if !matches!(
+            extension,
+            "rs" | "py" | "js" | "ts" | "tsx" | "go" | "java" | "cs"
+        ) {
+            continue;
+        }
+        let path = path.to_ascii_lowercase();
+        if path.contains("test") || path.contains("spec") {
+            test_files += 1;
+        } else {
+            source_files += 1;
         }
     }
     Ok(json!({

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **目录里有虚拟环境或工作树时，完整分析不再超时**（[#590](https://github.com/XartLab/code-intel-pipeline/issues/590)）：工作流建议、测试统计和基线查找只看 Git 跟踪的文件和未被忽略的新文件，被忽略目录里的第三方代码也不再算进项目规模。
 - **`get_change_impact` 不再把整份依赖矩阵返回给 agent**（[#585](https://github.com/XartLab/code-intel-pipeline/issues/585)）：在本仓库问一个文件，返回从 270 万字符降到几千。命令行 `code-intel change impact` 的输出不变。
 - **多个工作树跑过分析后，主仓库也能分析**（[#578](https://github.com/XartLab/code-intel-pipeline/issues/578)）：按目录名选用记录，不再报 `ambiguous repository key`。
 - **装了 CodeGraph 时，第一次分析的结论不再立刻过期**（[#579](https://github.com/XartLab/code-intel-pipeline/issues/579)）：我们自己写的 `.codegraph/.gitignore` 不再算作代码改动。仓库里已有这个文件的，升级后旧结论会显示过期一次，重跑分析即可。
