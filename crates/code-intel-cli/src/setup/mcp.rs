@@ -42,8 +42,22 @@ fn register_with(agent: &str, add: &[&str], lookup: Option<&[&str]>, binary: &st
         return Action::skipped(&name, &format!("{agent} is not on PATH"), Some(manual));
     };
     let present = format!("{agent} already has a {SERVER} MCP server");
-    if lookup.is_some_and(|args| run(&program, args).is_ok_and(|output| output.status.success())) {
-        return Action::already_present(&name, &present);
+    if let Some(lookup) = lookup {
+        match run(&program, lookup) {
+            Ok(output) if output.status.success() => {
+                return Action::already_present(&name, &present);
+            }
+            Ok(output)
+                if String::from_utf8_lossy(&output.stderr).contains("No MCP server named") => {}
+            // Unknown whether an entry exists, and adding could replace it.
+            _ => {
+                return Action::skipped(
+                    &name,
+                    &format!("{agent} could not say whether {SERVER} is already registered"),
+                    Some(manual),
+                );
+            }
+        }
     }
     match run(&program, &args) {
         Ok(output) if output.status.success() => {

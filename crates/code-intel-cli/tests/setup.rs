@@ -393,8 +393,9 @@ fn an_identical_binary_that_lost_its_execute_bit_is_repaired() {
     );
 }
 
-/// A stand-in agent CLI: logs its arguments, answers `mcp get` with `get` and
-/// `mcp add` with `add`, printing `stderr` when the add fails.
+/// A stand-in agent CLI: logs its arguments, answers `mcp get` with `get` (1 is
+/// Codex's "not found") and `mcp add` with `add`, printing `stderr` when the add
+/// fails.
 fn fake_agent(fixture: &Fixture, name: &str, get: i32, add: i32, stderr: &str) -> PathBuf {
     let bin = fixture.root.join("empty-path");
     let log = bin.join(format!("{name}.log"));
@@ -403,7 +404,7 @@ fn fake_agent(fixture: &Fixture, name: &str, get: i32, add: i32, stderr: &str) -
         &bin,
         &format!("{name}.cmd"),
         &format!(
-            "@echo off\r\necho %*>>\"{}\"\r\nif \"%~2\"==\"get\" exit /b {get}\r\nif not {add}==0 echo {stderr} 1>&2\r\nexit /b {add}\r\n",
+            "@echo off\r\necho %*>>\"{}\"\r\nif \"%~2\"==\"get\" (\r\nif {get}==1 echo No MCP server named code-intel found. 1>&2\r\nexit /b {get}\r\n)\r\nif not {add}==0 echo {stderr} 1>&2\r\nexit /b {add}\r\n",
             log.display()
         ),
     );
@@ -412,7 +413,7 @@ fn fake_agent(fixture: &Fixture, name: &str, get: i32, add: i32, stderr: &str) -
         &bin,
         name,
         &format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\n[ \"$2\" = get ] && exit {get}\n[ {add} = 0 ] || echo '{stderr}' >&2\nexit {add}\n",
+            "#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$2\" = get ]; then\n[ {get} = 1 ] && echo 'No MCP server named code-intel found.' >&2\nexit {get}\nfi\n[ {add} = 0 ] || echo '{stderr}' >&2\nexit {add}\n",
             log.display()
         ),
     );
@@ -460,6 +461,17 @@ fn an_existing_mcp_entry_is_never_replaced() {
     let statuses = Fixture::statuses(&value);
     assert_eq!(status(&statuses, "mcp:claude"), "already_present");
     assert_eq!(status(&statuses, "mcp:codex"), "already_present");
+    let codex = fs::read_to_string(codex).unwrap();
+    assert!(!codex.contains("mcp add"), "{codex}");
+}
+
+#[test]
+fn an_inconclusive_codex_lookup_never_adds() {
+    let fixture = Fixture::new("mcp-unknown");
+    let codex = fake_agent(&fixture, "codex", 2, 0, "");
+    let (output, value) = fixture.setup(&platform_flags());
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    assert_eq!(status(&Fixture::statuses(&value), "mcp:codex"), "skipped");
     let codex = fs::read_to_string(codex).unwrap();
     assert!(!codex.contains("mcp add"), "{codex}");
 }
