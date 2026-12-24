@@ -170,42 +170,11 @@ pub(crate) fn impacted_files(
     impacted
 }
 
-pub(crate) fn select_tests(
-    impacted: &BTreeMap<String, ImpactReason>,
-    changed: &[String],
-    files: &BTreeSet<String>,
-) -> Vec<String> {
-    let mut tests = impacted
-        .keys()
-        .filter(|path| test_file(path))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if tests.is_empty() {
-        let modules = changed
-            .iter()
-            .filter_map(|path| path.split('/').next())
-            .collect::<BTreeSet<_>>();
-        tests.extend(
-            files
-                .iter()
-                .filter(|path| {
-                    test_file(path)
-                        && path
-                            .split('/')
-                            .next()
-                            .is_some_and(|module| modules.contains(module))
-                })
-                .cloned(),
-        );
-    }
-    tests.into_iter().collect()
-}
-
 pub(crate) fn test_commands(
     repo: &std::path::Path,
     changed: &[String],
     tests: &[String],
-    co_location_fallback: bool,
+    include_unit_tests: bool,
 ) -> (Vec<String>, Vec<String>) {
     let mut commands = BTreeSet::new();
     let mut limitations = Vec::new();
@@ -213,7 +182,7 @@ pub(crate) fn test_commands(
         repo,
         changed,
         tests,
-        co_location_fallback,
+        include_unit_tests,
         &mut commands,
         &mut limitations,
     );
@@ -292,16 +261,15 @@ fn rust_test_commands(
     repo: &std::path::Path,
     changed: &[String],
     tests: &[String],
-    co_location_fallback: bool,
+    include_unit_tests: bool,
     commands: &mut BTreeSet<String>,
     limitations: &mut Vec<String>,
 ) {
-    if co_location_fallback && rust_source_test_commands(repo, changed, commands) {
+    if include_unit_tests && rust_source_test_commands(repo, changed, commands) {
         limitations.push(
-            "No Rust test was reachable through imports; the command targets unit tests in the changed crate and uses a module-name filter for fast feedback. Run the package or workspace suite for completion."
+            "No suggested Rust test imports the changed files; one command runs the changed modules' unit tests, with a module-name filter for fast feedback. Run the package or workspace suite for completion."
                 .to_string(),
         );
-        return;
     }
     let mut manifests: BTreeMap<String, (BTreeSet<String>, bool)> = BTreeMap::new();
     let mut missing_manifest = false;
@@ -310,7 +278,11 @@ fn rust_test_commands(
             missing_manifest = true;
             continue;
         };
-        let target = cargo_integration_target(&manifest, test);
+        // A test module under `src/` runs with its crate's unit tests.
+        if rust_source_test_commands(repo, std::slice::from_ref(test), commands) {
+            continue;
+        }
+        let target = cargo_integration_target(repo, &manifest, test);
         let selection = manifests.entry(manifest).or_default();
         if let Some(target) = target {
             selection.0.insert(target);
@@ -322,12 +294,16 @@ fn rust_test_commands(
         let mut command = format!("cargo test --manifest-path {}", shell_arg(&manifest));
         if broad {
             limitations.push(format!(
-                "At least one Rust candidate under {manifest} is not a standard Cargo integration-test target; the command falls back to the package test suite."
+                "At least one Rust candidate under {manifest} is not a Cargo integration-test target of its own{}",
+                if targets.is_empty() {
+                    "; the command falls back to the package test suite."
+                } else {
+                    " and is left out of the command."
+                }
             ));
-        } else {
-            for target in targets {
-                command.push_str(&format!(" --test {}", shell_arg(&target)));
-            }
+        }
+        for target in targets {
+            command.push_str(&format!(" --test {}", shell_arg(&target)));
         }
         commands.insert(command);
     }
@@ -407,7 +383,7 @@ fn nearest_manifest(repo: &std::path::Path, test: &str) -> Option<String> {
     }
 }
 
-fn cargo_integration_target(manifest: &str, test: &str) -> Option<String> {
+fn cargo_integration_target(repo: &std::path::Path, manifest: &str, test: &str) -> Option<String> {
     let manifest_dir = std::path::Path::new(manifest)
         .parent()
         .unwrap_or(std::path::Path::new(""));
@@ -422,6 +398,16 @@ fn cargo_integration_target(manifest: &str, test: &str) -> Option<String> {
             .and_then(|stem| stem.to_str())
             .map(str::to_string),
         ["tests", directory, "main.rs"] => Some((*directory).to_string()),
+        // A submodule kept beside its target: `tests/api/errors.rs` for `tests/api.rs`.
+        ["tests", directory, ..]
+            if repo
+                .join(manifest_dir)
+                .join("tests")
+                .join(format!("{directory}.rs"))
+                .is_file() =>
+        {
+            Some((*directory).to_string())
+        }
         _ => None,
     }
 }
@@ -478,12 +464,13 @@ mod tests {
         let repo = temp_repo("rust-targets");
         std::fs::create_dir_all(repo.join("crates/app/tests")).unwrap();
         std::fs::write(repo.join("crates/app/Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(repo.join("crates/app/tests/api.rs"), "mod errors;\n").unwrap();
 
         let (commands, limitations) = test_commands(
             &repo,
             &["crates/app/src/lib.rs".to_string()],
             &[
-                "crates/app/tests/api.rs".to_string(),
+                "crates/app/tests/api/errors.rs".to_string(),
                 "crates/app/tests/cli/main.rs".to_string(),
             ],
             false,
@@ -499,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn rust_co_location_fallback_uses_the_changed_source_target() {
+    fn rust_changes_without_an_import_run_unit_tests_and_the_ranked_targets() {
         let repo = temp_repo("rust-source-fallback");
         std::fs::create_dir_all(repo.join("crates/app/src")).unwrap();
         std::fs::write(repo.join("crates/app/Cargo.toml"), "[package]\n").unwrap();
@@ -514,7 +501,10 @@ mod tests {
 
         assert_eq!(
             commands,
-            ["cargo test --manifest-path crates/app/Cargo.toml --bins impact_graph"]
+            [
+                "cargo test --manifest-path crates/app/Cargo.toml --bins impact_graph",
+                "cargo test --manifest-path crates/app/Cargo.toml --test api"
+            ]
         );
         assert!(limitations[0].contains("fast feedback"));
         let _ = std::fs::remove_dir_all(repo);

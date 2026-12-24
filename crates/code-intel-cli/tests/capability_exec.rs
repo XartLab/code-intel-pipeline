@@ -14,7 +14,7 @@ const STRUCTURED_EDIT_DIGEST: &str =
 const AST_GREP_SECURITY_DIGEST: &str =
     "d3a55f2a70f1d13581258e34344826fa26433c586907945fdc797363853d43c6";
 const REPO_SNAPSHOT_DIGEST: &str =
-    "7bcba2edd7e6c5609049b18b98db17234d8906d235b879ddfb7352e7e40ef6f5";
+    "7640af5af8730a44001e61e2ac02db3342be7e8b660633db6e48f3b6d7e9d8d3";
 
 fn request(repo: &Path, capability: &str) -> Value {
     request_with_policy_scopes(repo, capability, "explicit_overlay", &["."])

@@ -229,7 +229,7 @@
           "id": "repository.snapshot.compat",
           "version": "1.0.0",
           "toolchainDigests": [
-            "7bcba2edd7e6c5609049b18b98db17234d8906d235b879ddfb7352e7e40ef6f5"
+            "7640af5af8730a44001e61e2ac02db3342be7e8b660633db6e48f3b6d7e9d8d3"
           ]
         },
         "determinism": "deterministic",

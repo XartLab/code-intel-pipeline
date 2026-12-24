@@ -3,6 +3,8 @@ mod common;
 mod content_identity;
 #[path = "primary_entry/readable_artifacts.rs"]
 mod readable_artifacts;
+#[path = "primary_entry/worktrees.rs"]
+mod worktrees;
 use std::io::Write;
 
 use std::path::PathBuf;

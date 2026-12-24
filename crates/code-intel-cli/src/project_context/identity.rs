@@ -125,6 +125,12 @@ pub(super) fn resolve_repository_key(
             "repository key collision: {preferred} is already bound to another repository identity"
         ))),
         [] => Ok(preferred.to_string()),
+        // Worktrees of one repository share its Git identity, so with several
+        // recorded the directory name decides: the runs under that name, or a
+        // new record when the name is free.
+        repos if repos.iter().any(|repo| repo == preferred) || !preferred_exists => {
+            Ok(preferred.to_string())
+        }
         repos => Err(ProjectError::contract(format!(
             "ambiguous repository key: the requested checkout matches committed identities in {}",
             repos.join(", "),

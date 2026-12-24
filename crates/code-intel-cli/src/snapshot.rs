@@ -459,6 +459,14 @@ fn ignore_control_relevant(path: &str, scopes: &[String]) -> bool {
     })
 }
 
+/// The file `code-intel` itself writes to hide its CodeGraph cache. It ignores
+/// only its own directory, so it is not an input: counting it made the first
+/// run of a repository stale as soon as it finished. A tracked or edited one
+/// is still counted, through the index or as an ordinary control.
+fn is_own_cache_ignore(repo: &Path, path: &str) -> bool {
+    path == ".codegraph/.gitignore" && fs::read(repo.join(path)).is_ok_and(|bytes| bytes == b"*\n")
+}
+
 fn filesystem_ignore_controls(
     repo: &Path,
     scopes: &[String],
@@ -493,7 +501,7 @@ fn filesystem_ignore_controls(
     }
     let mut controls = decode_paths(&output.stdout)?
         .into_iter()
-        .filter(|path| ignore_control_relevant(path, scopes))
+        .filter(|path| ignore_control_relevant(path, scopes) && !is_own_cache_ignore(repo, path))
         .collect::<Vec<_>>();
     controls.sort();
     controls.dedup();
@@ -1917,6 +1925,38 @@ mod tests {
             let mut overlay = Overlay::default();
             assert!(classify_status(&mut overlay, status, "file").is_err());
         }
+    }
+
+    /// Issue #579: the first run writes this file after taking its snapshot.
+    #[test]
+    fn our_own_cache_ignore_file_is_not_an_input_but_an_edited_one_is() {
+        let root = std::env::temp_dir().join(format!("ci-cache-ignore-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".codegraph")).unwrap();
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "fixture"]);
+        let identity = || {
+            build_for_dag(&root, "explicit_overlay", &[".".into()]).unwrap()["snapshot"]["identity"]
+                .clone()
+        };
+        let before = identity();
+        fs::write(root.join(".codegraph/.gitignore"), "*\n").unwrap();
+        assert_eq!(identity(), before);
+        fs::write(root.join(".codegraph/.gitignore"), "*\n!keep.txt\n").unwrap();
+        assert_ne!(identity(), before);
+        let _ = fs::remove_dir_all(root);
     }
 
     fn exit_status(code: i32) -> std::process::ExitStatus {
