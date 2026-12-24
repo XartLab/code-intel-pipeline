@@ -319,7 +319,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" dist/* \
+            gh release create "$TAG" \
               --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md
           fi
 
