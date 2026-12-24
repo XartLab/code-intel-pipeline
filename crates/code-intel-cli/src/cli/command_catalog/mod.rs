@@ -548,13 +548,14 @@ fn render_primary_error(
 }
 
 fn render_primary_summary(output: &Value) -> String {
-    let passed = output["exitCode"].as_i64() == Some(0);
+    let label = match output["exitCode"].as_i64() {
+        Some(0) => "PASS",
+        // `domain_unknown`: nothing failed, a verdict could not be decided.
+        Some(20) => "UNKNOWN",
+        _ => "FAIL",
+    };
     let mut lines = vec![
-        format!(
-            "[{}] {}",
-            if passed { "PASS" } else { "FAIL" },
-            output["repo"].as_str().unwrap_or("")
-        ),
+        format!("[{label}] {}", output["repo"].as_str().unwrap_or("")),
         format!("  Outcome: {}", output["outcome"].as_str().unwrap_or("")),
         format!(
             "  Run evidence: {}",
@@ -601,7 +602,27 @@ fn render_primary_summary(output: &Value) -> String {
             entry["verdict"].as_str().unwrap_or("fail")
         ));
     }
+    lines.extend(missing_baseline_hint(output));
     format!("{}\n", lines.join("\n"))
+}
+
+/// The usual reason a first run is undecided: the repository has no structural
+/// baseline to compare with. Accepting one is the user's call, so name the
+/// command instead of running it.
+fn missing_baseline_hint(output: &Value) -> Option<String> {
+    let undecided = output["failures"]["domain"]
+        .as_array()?
+        .iter()
+        .any(|entry| entry["node"] == "evidence.sentrux" && entry["verdict"] == "unknown");
+    let repo = output["repo"].as_str()?.trim_start_matches(r"\\?\");
+    if !undecided || Path::new(repo).join(".sentrux/baseline.json").exists() {
+        return None;
+    }
+    Some(format!(
+        "  Next: this repository has no structural baseline yet. Accept its current structure \
+         once, then rerun:\n    code-intel sentrux --operation save_baseline --repo \"{repo}\"\n  \
+         Or skip the structural gate: --mode lite"
+    ))
 }
 
 /// Private, explicit Phase-2 adapters. No controller can call this with argv;

@@ -204,6 +204,18 @@ fn a_tool_that_cannot_answer_returns_an_error_result_not_a_transport_error() {
     assert!(error.contains("rerun: code-intel"));
 }
 
+#[test]
+fn a_bad_argument_is_not_answered_with_a_pipeline_rerun() {
+    let fixture = Fixture::create("badarg");
+    let context = fixture.context();
+    let response = call(&context, "get_evidence", json!({"query": "router"}));
+    assert_eq!(response["result"]["isError"], json!(true));
+    let payload = tool_payload(&response);
+    let error = payload["error"].as_str().expect("error text");
+    assert!(error.contains("unexpected argument: query"), "{error}");
+    assert!(!error.contains("rerun:"), "{error}");
+}
+
 /// Injection coverage: a crafted argument must not reach a path the flag
 /// parsers close, and must not reach a handler at all when it is not a
 /// declared argument.

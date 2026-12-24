@@ -142,12 +142,21 @@ or, from an extracted `v0.7.2-beta.7`-or-newer package:
 
 `setup` copies the binary into the per-user data bin directory, persists
 `PATH` and `CODE_INTEL_HOME`, installs the Skill into `~/.agents/skills` and
-links it into `~/.claude/skills` and `~/.codex/skills`, then runs doctor.
-`--no-modify-path`, `--no-skills` and `--skip-doctor` skip those steps; add
+links it into `~/.claude/skills` and `~/.codex/skills`, registers
+`code-intel serve --mcp` as a user-level MCP server through the `claude` and
+`codex` CLIs when they are on `PATH` (an existing `code-intel` entry is kept),
+then runs doctor. `--no-modify-path`, `--no-skills`, `--no-mcp` and
+`--skip-doctor` skip those steps; add
 `--language zh|en` to record the repo's report language. Missing external
 tools are reported with an install command; setup never installs system
 tools. Re-running it is idempotent. After `setup` and a new terminal,
 `code-intel <repo>` works from any directory.
+
+The first default run in a repository without a structural baseline reports
+`[UNKNOWN]` (exit 20) and prints the command to accept the current structure:
+`code-intel sentrux --operation save_baseline --repo <repo>`. It writes
+`.sentrux/baseline.json` into the repository. Rerun afterwards, or use
+`--mode lite` to skip the structural gate.
 
 Use `--mode normal` or `--mode full` only when `lite` is not enough. Optional
 providers remain in the orchestration plan and are used when available.

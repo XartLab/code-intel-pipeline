@@ -392,3 +392,121 @@ fn an_identical_binary_that_lost_its_execute_bit_is_repaired() {
         0o111
     );
 }
+
+/// A stand-in agent CLI: logs its arguments, answers `mcp get` with `get` (1 is
+/// Codex's "not found") and `mcp add` with `add`, printing `stderr` when the add
+/// fails.
+fn fake_agent(fixture: &Fixture, name: &str, get: i32, add: i32, stderr: &str) -> PathBuf {
+    let bin = fixture.root.join("empty-path");
+    let log = bin.join(format!("{name}.log"));
+    #[cfg(windows)]
+    common::write_executable(
+        &bin,
+        &format!("{name}.cmd"),
+        &format!(
+            "@echo off\r\necho %*>>\"{}\"\r\nif \"%~2\"==\"get\" (\r\nif {get}==1 echo No MCP server named code-intel found. 1>&2\r\nexit /b {get}\r\n)\r\nif not {add}==0 echo {stderr} 1>&2\r\nexit /b {add}\r\n",
+            log.display()
+        ),
+    );
+    #[cfg(unix)]
+    common::write_executable(
+        &bin,
+        name,
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$2\" = get ]; then\n[ {get} = 1 ] && echo 'No MCP server named code-intel found.' >&2\nexit {get}\nfi\n[ {add} = 0 ] || echo '{stderr}' >&2\nexit {add}\n",
+            log.display()
+        ),
+    );
+    log
+}
+
+#[test]
+fn the_mcp_server_is_registered_through_each_agent_cli() {
+    let fixture = Fixture::new("mcp-add");
+    let claude = fake_agent(&fixture, "claude", 1, 0, "");
+    let codex = fake_agent(&fixture, "codex", 1, 0, "");
+    let (output, value) = fixture.setup(&platform_flags());
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    let statuses = Fixture::statuses(&value);
+    assert_eq!(status(&statuses, "mcp:claude"), "installed", "{value:#}");
+    assert_eq!(status(&statuses, "mcp:codex"), "installed", "{value:#}");
+    let claude = fs::read_to_string(claude).unwrap();
+    let codex = fs::read_to_string(codex).unwrap();
+    assert!(
+        claude.contains("mcp add --scope user code-intel -- "),
+        "{claude}"
+    );
+    assert!(codex.contains("mcp add code-intel -- "), "{codex}");
+    // The entry names the installed copy, so it works without PATH.
+    let bin = value["paths"]["bin"].as_str().unwrap();
+    for log in [claude, codex] {
+        assert!(log.contains(bin), "{log}");
+        assert!(log.trim_end().ends_with("serve --mcp"), "{log}");
+    }
+}
+
+#[test]
+fn an_existing_mcp_entry_is_never_replaced() {
+    let fixture = Fixture::new("mcp-present");
+    fake_agent(
+        &fixture,
+        "claude",
+        1,
+        1,
+        "MCP server code-intel already exists in user config",
+    );
+    let codex = fake_agent(&fixture, "codex", 0, 0, "");
+    let (output, value) = fixture.setup(&platform_flags());
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    let statuses = Fixture::statuses(&value);
+    assert_eq!(status(&statuses, "mcp:claude"), "already_present");
+    assert_eq!(status(&statuses, "mcp:codex"), "already_present");
+    let codex = fs::read_to_string(codex).unwrap();
+    assert!(!codex.contains("mcp add"), "{codex}");
+}
+
+#[test]
+fn an_inconclusive_codex_lookup_never_adds() {
+    let fixture = Fixture::new("mcp-unknown");
+    let codex = fake_agent(&fixture, "codex", 2, 0, "");
+    let (output, value) = fixture.setup(&platform_flags());
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    assert_eq!(status(&Fixture::statuses(&value), "mcp:codex"), "skipped");
+    let codex = fs::read_to_string(codex).unwrap();
+    assert!(!codex.contains("mcp add"), "{codex}");
+}
+
+#[test]
+fn a_missing_or_failing_agent_cli_reports_the_command_without_failing_setup() {
+    let fixture = Fixture::new("mcp-failing");
+    fake_agent(&fixture, "claude", 1, 3, "config is locked");
+    let (output, value) = fixture.setup(&platform_flags());
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    let actions = value["actions"].as_array().unwrap();
+    for (name, reason) in [
+        ("mcp:claude", "config is locked"),
+        ("mcp:codex", "not on PATH"),
+    ] {
+        let action = actions
+            .iter()
+            .find(|action| action["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {value:#}"));
+        assert_eq!(action["status"], "skipped", "{action:#}");
+        assert!(action["detail"].as_str().unwrap().contains(reason));
+        assert!(action["fix"].as_str().unwrap().contains("mcp add"));
+    }
+}
+
+#[test]
+fn no_mcp_never_starts_an_agent_cli() {
+    let fixture = Fixture::new("mcp-off");
+    let claude = fake_agent(&fixture, "claude", 1, 0, "");
+    let mut flags = platform_flags();
+    flags.push("--no-mcp");
+    let (output, value) = fixture.setup(&flags);
+    assert_eq!(output.status.code(), Some(0), "{value:#}");
+    assert!(!claude.exists());
+    assert!(Fixture::statuses(&value)
+        .iter()
+        .all(|(name, _)| !name.starts_with("mcp:")));
+}

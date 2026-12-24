@@ -3,11 +3,13 @@
 //! The Skill's `bootstrap.py` downloads, verifies and extracts a release, then
 //! runs the release's own binary with `setup` (#401, DR-0018). Setup installs
 //! the binary into the bin directory, persists `PATH` and `CODE_INTEL_HOME`,
-//! installs the Skill for agents, optionally records the repository language,
-//! and ends with the doctor probe. Missing external tools are reported with an
-//! install command, never installed: the install itself still succeeds.
+//! installs the Skill for agents, registers the MCP server with them, optionally
+//! records the repository language, and ends with the doctor probe. Missing
+//! external tools are reported with an install command, never installed: the
+//! install itself still succeeds.
 
 mod env;
+mod mcp;
 mod skills;
 
 use std::fs;
@@ -18,6 +20,37 @@ use serde_json::{json, Value};
 use crate::doctor_bootstrap::{self, paths};
 
 const SCHEMA: &str = "code-intel-setup.v1";
+
+/// Written beside the installed binary; names the release it came from.
+const RELEASE_ROOT_FILE: &str = "release-root";
+
+/// Default `CODE_INTEL_HOME` to the release `setup` recorded.
+///
+/// A shell or agent that was already running, or a `--no-modify-path` install,
+/// never sees the persisted variable, and the installed binary has no release
+/// above it to discover (DR-0003 falls through to `CODE_INTEL_HOME`). An
+/// explicit value always wins.
+pub(crate) fn adopt_installed_release() {
+    if std::env::var_os("CODE_INTEL_HOME").is_some_and(|value| !value.is_empty()) {
+        return;
+    }
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|exe| recorded_release(&exe.with_file_name(RELEASE_ROOT_FILE)));
+    if let Some(root) = root {
+        std::env::set_var("CODE_INTEL_HOME", root);
+    }
+}
+
+/// The recorded release, if it still works: the shared DR-0003 probe rejects
+/// one that was moved, deleted or gutted. A relative path would resolve against
+/// the repository under analysis, so it is never used.
+fn recorded_release(file: &Path) -> Option<PathBuf> {
+    let root = PathBuf::from(fs::read_to_string(file).ok()?.trim());
+    let manifest = root.join("orchestration").join("integrations.json");
+    (root.is_absolute() && crate::capability::manifest_entrypoints_resolve(&manifest))
+        .then_some(root)
+}
 
 #[derive(Debug)]
 pub(crate) struct Action {
@@ -63,6 +96,7 @@ struct Options {
     platform: String,
     modify_path: bool,
     skills: bool,
+    mcp: bool,
     doctor: bool,
     json: bool,
 }
@@ -75,6 +109,7 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         platform: "auto".into(),
         modify_path: true,
         skills: true,
+        mcp: true,
         doctor: true,
         json: false,
     };
@@ -114,6 +149,10 @@ fn parse(raw: &[String]) -> Result<Options, String> {
             }
             "--no-skills" => {
                 options.skills = false;
+                1
+            }
+            "--no-mcp" => {
+                options.mcp = false;
                 1
             }
             "--skip-doctor" => {
@@ -190,10 +229,17 @@ fn setup(options: &Options, platform: &str, release_root: &Path) -> Value {
         .unwrap_or_default();
 
     let mut actions = vec![install_binary(platform, release_root, &bin)];
+    if !actions[0].is_failed() {
+        actions.push(record_release_root(&bin, release_root));
+    }
     let persisted = env::persist(&home, &bin, release_root, options.modify_path);
     actions.extend(persisted.actions);
     if options.skills {
         actions.extend(skills::install(&home, release_root));
+    }
+    // Never point an agent at a binary that is not there.
+    if options.mcp && !actions[0].is_failed() {
+        actions.extend(mcp::register(&bin.join(paths::binary_name(platform))));
     }
     if let (Some(language), Some(repo)) = (&options.language, &options.repo_path) {
         actions.push(
@@ -275,6 +321,22 @@ fn install_binary(platform: &str, release_root: &Path, bin: &Path) -> Action {
         Err(error) => Action::failed(
             "binary",
             &format!("install {}: {error}", destination.display()),
+            None,
+        ),
+    }
+}
+
+fn record_release_root(bin: &Path, release_root: &Path) -> Action {
+    let file = bin.join(RELEASE_ROOT_FILE);
+    let root = release_root.display().to_string();
+    if fs::read_to_string(&file).is_ok_and(|current| current == root) {
+        return Action::already_present("release-root", &root);
+    }
+    match fs::write(&file, &root) {
+        Ok(()) => Action::installed("release-root", &root),
+        Err(error) => Action::failed(
+            "release-root",
+            &format!("write {}: {error}", file.display()),
             None,
         ),
     }
@@ -375,4 +437,34 @@ fn render_human(result: &Value) -> String {
         }
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_working_absolute_release_is_adopted() {
+        let dir = std::env::temp_dir().join(format!(
+            "code-intel-setup-release-root-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(RELEASE_ROOT_FILE);
+        assert_eq!(recorded_release(&file), None, "no record");
+
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .to_path_buf();
+        fs::write(&file, checkout.display().to_string()).unwrap();
+        assert_eq!(recorded_release(&file), Some(checkout));
+
+        fs::write(&file, dir.display().to_string()).unwrap();
+        assert_eq!(recorded_release(&file), None, "directory without a release");
+        fs::write(&file, "../..").unwrap();
+        assert_eq!(recorded_release(&file), None, "relative path");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

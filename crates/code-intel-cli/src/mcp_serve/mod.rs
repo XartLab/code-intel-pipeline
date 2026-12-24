@@ -297,17 +297,28 @@ fn tools_call(context: &ServeContext, id: Value, params: &Value) -> Value {
                 &json!({
                     "schema": "code-intel-mcp-tool-error.v1",
                     "tool": name,
-                    "error": format!(
-                        "{}; rerun: {}",
-                        error.message(),
-                        handlers::rerun_command(context)
-                    ),
+                    "error": recovery(context, &error),
                     "projectError": error.to_value(),
                 }),
                 true,
             ),
         ),
     }
+}
+
+/// The refusal plus the step that actually clears it. Re-running the pipeline
+/// fixes neither a bad argument nor a missing tool.
+fn recovery(context: &ServeContext, error: &ProjectError) -> String {
+    let message = error.message();
+    if message.contains("start ast-grep") {
+        return format!(
+            "{message}; ast-grep is not installed: npm install -g @ast-grep/cli, then retry"
+        );
+    }
+    if error.exit_code() == 64 {
+        return message.to_string();
+    }
+    format!("{message}; rerun: {}", handlers::rerun_command(context))
 }
 
 fn tool_result(payload: &Value, is_error: bool) -> Value {

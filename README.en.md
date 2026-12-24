@@ -18,6 +18,10 @@ code-intel .
   Run evidence: <data-root>/artifacts/<repo>/<run-id>/run-complete.json
 ```
 
+A repository without a structural baseline reports `[UNKNOWN]` (exit 20) the
+first time and prints the command that accepts its current structure; run it
+once and rerun. `--mode lite` skips the structural gate.
+
 ## What one run produces
 
 - **Agent code map** — every file ranked by entrypoint / symbol / import
@@ -35,7 +39,7 @@ code-intel .
   `code-intel artifact query` (see [Install](#install)).
 
 See a real run against a fresh `expressjs/express` clone:
-[live demo report](https://2233admin.github.io/code-intel-pipeline/demo/).
+[live demo report](https://xartlab.github.io/code-intel-pipeline/demo/).
 
 ## Install
 
@@ -96,10 +100,12 @@ Linux `${XDG_DATA_HOME:-~/.local/share}/code-intel/bin`); persists `PATH` and
 `CODE_INTEL_HOME` (Windows: user environment; macOS/Linux: `~/.config/code-intel/env.sh`
 sourced from your shell profile, skipped with `--no-modify-path`); installs the
 Skill to `~/.agents/skills/code-intel-pipeline` and links it into
-`~/.claude/skills` and `~/.codex/skills` (`--no-skills` to skip); then runs
-doctor (`--skip-doctor` to skip). Missing external tools (`rg`, `git`, `python`,
-`repowise`) are reported with an install command; setup never installs system
-tools itself. Re-running it is idempotent.
+`~/.claude/skills` and `~/.codex/skills` (`--no-skills` to skip); registers
+`code-intel serve --mcp` as a user-level MCP server through the `claude` and
+`codex` CLIs when present, keeping any existing `code-intel` entry (`--no-mcp`
+to skip); then runs doctor (`--skip-doctor` to skip). Missing external tools
+(`rg`, `git`, `python`, `repowise`) are reported with an install command; setup
+never installs system tools itself. Re-running it is idempotent.
 
 **Build from source** (needs a Rust toolchain; current source, includes `setup`):
 
