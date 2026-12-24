@@ -1,0 +1,41 @@
+name: Documented releases exist
+
+# 文档让用户安装的版本必须真的发布过（#566）。PR 上放行正在准备发布的那个版本；
+# 每天的定时运行不放行，写进文档却一直没发布的版本会在一天内变红。
+
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'README.en.md'
+      - 'docs/**'
+      - 'skills/code-intel-pipeline/SKILL.md'
+      - 'crates/code-intel-cli/tests/documented_releases.rs'
+      - '.github/workflows/documented-releases.yml'
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documented-releases-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  documented-releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup repository Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Every documented release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRE_CURRENT_RELEASE: ${{ github.event_name != 'pull_request' }}
+        run: cargo test -p code-intel --locked --test documented_releases -- --include-ignored --nocapture
