@@ -117,7 +117,9 @@ python scripts/verify_configs_release.py --classify \
   `--draft=false` 转正。校验失败时不会留下一个「看起来已接受」的公开 release。
 - 上传不使用 `--clobber`，已公开的 release 永不替换。失败的 run 留下的草稿从未公开，下次 run
   会删掉它，再用自己的提交和资产重建。
-- 转正后确认 tag 指向本次提交，并重新下载公开资产，与通过门禁的文件逐字节比对。
+- 转正后确认 tag 指向本次提交，并重新下载公开资产，与通过门禁的文件逐字节比对；
+  不一致就撤回成草稿。
+- 配置包从不标成 GitHub 的 latest：安装器靠 latest 找稳定版二进制。
 - 校验日志与 acceptance 报告作为该次 run 的 artifact 保存，run 链接写进 release notes。
 
 ## 验收入口

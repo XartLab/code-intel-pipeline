@@ -326,7 +326,13 @@ jobs:
             fi
             gh release delete "$TAG" --yes
           fi
-          gh release create "$TAG" \
+          # An existing tag wins over --target, so it must already be this commit.
+          tagged="$(git ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG" | cut -f1)"
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG already points at $tagged, expected $GITHUB_SHA"
+            exit 1
+          fi
+          gh release create "$TAG" --latest=false \
             --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md
 
       - name: Upload the assets without clobbering
@@ -353,11 +359,14 @@ jobs:
             --tag "$TAG" --dist "$work" \
             --expect-commit "$GITHUB_SHA" 2>&1 | tee "$RUNNER_TEMP/verify.log"
 
+      # `latest` is the binary line's: the installer resolves the stable channel
+      # through it, and a configuration package there would break every install.
       - name: Promote the release
+        id: promote
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.configs-gate.outputs.tag }}
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Verify the public release is what the gate accepted
         env:
@@ -373,6 +382,19 @@ jobs:
           public="$(mktemp -d)"
           gh release download "$TAG" --dir "$public"
           diff -r dist "$public"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ "$latest" = "$TAG" ]; then
+            echo "::error::$TAG became the latest release, which the installer resolves"
+            exit 1
+          fi
+
+      # Back to a draft, so the failure is not public and a rerun starts over.
+      - name: Withdraw a release that failed its public check
+        if: ${{ failure() && steps.promote.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.configs-gate.outputs.tag }}
+        run: gh release edit "$TAG" --draft=true
 
       - name: Upload the verification log
         if: ${{ always() }}

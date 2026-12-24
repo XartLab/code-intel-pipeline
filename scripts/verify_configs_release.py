@@ -352,7 +352,9 @@ def load_release_files(
             f"missing={sorted(set(names) - set(assets))} "
             f"unexpected={sorted(set(assets) - set(names))}"
         )
-    directory.mkdir(parents=True, exist_ok=False)
+    directory.mkdir(parents=True, exist_ok=True)
+    if any(directory.iterdir()):
+        raise VerificationError(f"--dir {directory} is not empty")
     downloaded: dict[str, Path] = {}
     for name in names:
         target = directory / name
