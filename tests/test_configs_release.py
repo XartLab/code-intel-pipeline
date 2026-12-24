@@ -198,6 +198,14 @@ class PackagedInventory(unittest.TestCase):
         self.assertIn("if: ${{ needs.configs-gate.outputs.publish == 'true' }}", text)
         self.assertNotIn("--clobber", text)
 
+    def test_the_draft_is_not_verified_through_the_path_that_refuses_drafts(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        staged, public = text.split('gh release edit "$TAG" --draft=false')
+        self.assertIn('gh release download "$TAG" --dir "$work"', staged)
+        self.assertIn('--tag "$TAG" --dist "$work"', staged)
+        self.assertNotIn('--tag "$TAG" --dir', staged)
+        self.assertIn('--tag "$TAG" --dir', public)
+
 
 class CompatibilityGateTests(unittest.TestCase):
     """The gate is SemVer precedence, not a lexical or numeric-prefix compare."""

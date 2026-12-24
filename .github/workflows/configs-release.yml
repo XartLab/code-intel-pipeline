@@ -316,12 +316,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.configs-gate.outputs.tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file release-notes.md
-          else
-            gh release create "$TAG" \
-              --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md
+          set -euo pipefail
+          # A draft left by a failed run holds another commit's assets and would
+          # be tagged at that commit. It was never public, so start over.
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" != "true" ]; then
+              echo "::error::$TAG is already published and is never replaced"
+              exit 1
+            fi
+            gh release delete "$TAG" --yes
           fi
+          gh release create "$TAG" \
+            --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md
 
       - name: Upload the assets without clobbering
         env:
@@ -341,8 +347,10 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
+          # `--dir` refuses a draft, as a consumer must; gh can read one.
+          gh release download "$TAG" --dir "$work"
           python3 scripts/verify_configs_release.py \
-            --tag "$TAG" --dir "$work/download" \
+            --tag "$TAG" --dist "$work" \
             --expect-commit "$GITHUB_SHA" 2>&1 | tee "$RUNNER_TEMP/verify.log"
 
       - name: Promote the release
@@ -350,6 +358,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.configs-gate.outputs.tag }}
         run: gh release edit "$TAG" --draft=false
+
+      - name: Verify the public release as a consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.configs-gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG points at $tagged, expected $GITHUB_SHA"
+            exit 1
+          fi
+          python3 scripts/verify_configs_release.py \
+            --tag "$TAG" --dir "$(mktemp -d)/download" \
+            --expect-commit "$GITHUB_SHA" 2>&1 | tee -a "$RUNNER_TEMP/verify.log"
 
       - name: Upload the verification log
         if: ${{ always() }}
