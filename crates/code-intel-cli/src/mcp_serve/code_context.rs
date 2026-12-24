@@ -30,9 +30,9 @@ pub(super) fn live_search(repo_path: &Path, arguments: &Value) -> Result<Value, 
     expect_keys(arguments, &["query", "engine"])?;
     let query = required_text(arguments, "query")?;
     match optional_text(arguments, "engine")?.as_deref() {
-        None | Some("keyword") => {
-            crate::code_search::search(repo_path, &query).map_err(ProjectError::usage)
-        }
+        None | Some("keyword") => crate::code_search::search(repo_path, &query)
+            .map(Value::String)
+            .map_err(ProjectError::usage),
         Some(other) => Err(ProjectError::usage(format!(
             "engine must be keyword or codegraph, got {other}"
         ))),

@@ -461,12 +461,14 @@ fn recovery(context: &ServeContext, error: &ProjectError) -> String {
     format!("{message}; rerun: {}", handlers::rerun_command(context))
 }
 
+/// A payload that is itself text reaches the agent as it is, not quoted.
 fn tool_result(payload: &Value, is_error: bool) -> Value {
+    let text = match payload {
+        Value::String(text) => text.clone(),
+        _ => serde_json::to_string(payload).expect("tool payload serializes"),
+    };
     json!({
-        "content": [{
-            "type": "text",
-            "text": serde_json::to_string(payload).expect("tool payload serializes"),
-        }],
+        "content": [{"type": "text", "text": text}],
         "isError": is_error,
     })
 }
