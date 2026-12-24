@@ -55,6 +55,7 @@ fn identity_holds_and_every_gate_is_represented_over_a_mixed_fixture_tree() {
     write(&root, ".claude/worktrees/garbage.rs", b"fn garbage() {}\n");
     write(&root, ".gitignore", b"ignored/\n");
     write(&root, "ignored/generated.rs", b"fn generated() {}\n");
+    write(&root, "ignored/deep/more.py", b"x = 1\n");
     let big = vec![b'a'; (MAX_FILE_BYTES + 1) as usize];
     write(&root, "huge.py", &big);
     write(&root, "binary_blob.rs", b"pub fn f() {\x00garbage}\n");
@@ -91,12 +92,18 @@ fn identity_holds_and_every_gate_is_represented_over_a_mixed_fixture_tree() {
     );
     assert_eq!(decision_for(&report, "huge.py").gate, GATE_OVERSIZED);
     assert_eq!(
-        decision_for(&report, "ignored/generated.rs").gate,
+        decision_for(&report, "ignored/").gate,
         GATE_REPOSITORY_IGNORED
     );
+    assert_eq!(decision_for(&report, "ignored/").source, SOURCE_PROJECT);
     assert_eq!(
-        decision_for(&report, "ignored/generated.rs").source,
-        SOURCE_PROJECT
+        report
+            .decisions
+            .iter()
+            .filter(|decision| decision.path.starts_with("ignored/"))
+            .count(),
+        1,
+        "an ignored directory is one decision however much it holds"
     );
     assert_eq!(decision_for(&report, "binary_blob.rs").gate, GATE_BINARY);
 

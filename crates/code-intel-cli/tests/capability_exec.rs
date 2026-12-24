@@ -1606,7 +1606,7 @@ fn advisory_workflow_recommend_runs_through_a01_with_zero_effects() {
         "id":"advisory.workflow-recommend.compat",
         "version":"1.0.0",
         "toolchainDigests":[
-            "a27441e14b5e66b0a4dcb78660fc1898ac643b74510ebce2c869bc677a38a87b",
+            "ce67d8966a5026eebb2f6e6febece54a41904018a039b20ccea745519decb48c",
             "664e82bb51bc9f1361539afafd139249601cb272c1c30b146c2d2bd0f7171faf"
         ]
     });

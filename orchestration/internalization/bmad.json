@@ -2,7 +2,7 @@
   "schema": "code-intel-internalization-record.v1",
   "id": "internalization.bmad-record",
   "projectId": "code-intel-pipeline",
-  "subject": { "name": "BMAD advisory candidate", "kind": "design_reference", "source": { "uri": "https://github.com/bmad-code-org/BMAD-METHOD", "revision": "unverified-upstream; local-atom-sha256:a27441e14b5e66b0a4dcb78660fc1898ac643b74510ebce2c869bc677a38a87b" }, "license": { "id": "UNKNOWN-RESEARCH-ONLY", "obligations": ["do not distribute, vendor, invoke, or production-enable until canonical upstream URI, exact revision, and license are verified", "retain the local reference provenance and gap notice"] } },
+  "subject": { "name": "BMAD advisory candidate", "kind": "design_reference", "source": { "uri": "https://github.com/bmad-code-org/BMAD-METHOD", "revision": "unverified-upstream; local-atom-sha256:ce67d8966a5026eebb2f6e6febece54a41904018a039b20ccea745519decb48c" }, "license": { "id": "UNKNOWN-RESEARCH-ONLY", "obligations": ["do not distribute, vendor, invoke, or production-enable until canonical upstream URI, exact revision, and license are verified", "retain the local reference provenance and gap notice"] } },
   "adoption": {
     "rung": "reimplement",
     "ownedBoundary": ["pipeline-owned spec-driven advisory candidate data only", "no BMAD runtime dependency", "no skill execution, deployment, commit, publish, or external-write authority"],

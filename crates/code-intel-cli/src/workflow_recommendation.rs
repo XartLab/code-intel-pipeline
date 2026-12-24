@@ -568,6 +568,36 @@ fn bmad_recommendation(
 mod tests {
     use super::*;
     #[test]
+    fn ignored_directories_do_not_count_as_the_project() {
+        let root = std::env::temp_dir().join(format!(
+            "workflow-recommendation-ignored-{}-{}",
+            std::process::id(),
+            module_path!().replace("::", "-")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for path in [
+            "src/lib.rs",
+            "envs/lib/other.rs",
+            "envs/tests/other_test.rs",
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "fn main() {}\n").unwrap();
+        }
+        std::fs::write(root.join(".gitignore"), "envs/\n").unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let paths = project_files(&root);
+        assert_eq!(source_metrics(&root, &paths), (1, 1));
+        assert!(!has_tests(&paths));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn ignores_excluded_directories_and_counts_rust_source() {
         let root =
             std::env::temp_dir().join(format!("workflow-recommendation-{}", std::process::id()));

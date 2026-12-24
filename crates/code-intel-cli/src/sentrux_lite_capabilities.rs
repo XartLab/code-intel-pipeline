@@ -106,6 +106,36 @@ pub(super) fn evolution_json(repo: &Path) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn test_gaps_leave_ignored_directories_out() {
+        let root = std::env::temp_dir().join(format!(
+            "test-gaps-ignored-{}-{}",
+            std::process::id(),
+            module_path!().replace("::", "-")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for path in [
+            "src/lib.rs",
+            "envs/lib/other.rs",
+            "envs/tests/other_test.rs",
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "fn main() {}\n").unwrap();
+        }
+        std::fs::write(root.join(".gitignore"), "envs/\n").unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let gaps = super::test_gaps_json(&root).unwrap();
+        assert_eq!(gaps["sourceFiles"], 1);
+        assert_eq!(gaps["testFiles"], 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn history_capabilities_are_auditable_without_git_history() {
         let repo = std::path::Path::new("this-path-does-not-contain-a-git-checkout");
         let stats =

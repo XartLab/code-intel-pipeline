@@ -76,6 +76,10 @@
 //! 8. `default_include` -- nothing above matched; an ordinary recognised
 //!    source file.
 //!
+//! A directory in which everything is ignored is one candidate, not one per
+//! file inside (#590). Its path ends in `/`, and its gate is `default_path`
+//! when the name matches that rule, otherwise `repository_ignored`.
+//!
 //! # The identity
 //!
 //! `candidates == included + sum(excluded by gate)` by construction: every
@@ -132,7 +136,7 @@ pub(crate) use rules::{
     GATE_DEFAULT_PATH, GATE_OVERSIZED, GATE_REPOSITORY_IGNORED, GATE_UNSUPPORTED_EXT,
     GATE_USER_EXCLUDE, GATE_USER_INCLUDE, SOURCE_BUILT_IN, SOURCE_PROJECT,
 };
-use walk::{governed_visible_files, walk_candidates};
+use walk::{directories_of, governed_visible_files, walk_candidates};
 
 /// Evaluate every candidate file under `repo` against the shared gate chain
 /// and return the full per-candidate decision record. Both `sentrux scan`
@@ -142,18 +146,35 @@ use walk::{governed_visible_files, walk_candidates};
 /// computation, not two separately maintained ones that happen to agree
 /// today (issue #148 C2).
 pub(crate) fn evaluate(repo: &Path, config: &GateConfig) -> Result<GateReport, String> {
+    let governed_visible = governed_visible_files(repo)?;
+    // An include pattern can reach into an ignored directory, so then every
+    // file has to be looked at.
+    let visible_directories = config
+        .user_include
+        .is_empty()
+        .then(|| directories_of(&governed_visible));
     let mut candidates = Vec::new();
-    walk_candidates(repo, repo, &mut candidates)?;
+    walk_candidates(repo, repo, visible_directories.as_ref(), &mut candidates)?;
     candidates.sort();
     candidates.dedup();
-
-    let governed_visible = governed_visible_files(repo)?;
 
     let mut decisions = Vec::with_capacity(candidates.len());
     let mut included = Vec::new();
     for relative in &candidates {
         let extension = extension_of(relative);
-        let decision = if !CODE_EXTENSIONS.contains(&extension.as_str()) {
+        let decision = if relative.ends_with('/') {
+            let (gate, source) = if default_path_match(relative) {
+                (GATE_DEFAULT_PATH, SOURCE_BUILT_IN)
+            } else {
+                (GATE_REPOSITORY_IGNORED, SOURCE_PROJECT)
+            };
+            GateDecision {
+                path: relative.clone(),
+                decision: Decision::Excluded,
+                gate,
+                source,
+            }
+        } else if !CODE_EXTENSIONS.contains(&extension.as_str()) {
             GateDecision {
                 path: relative.clone(),
                 decision: Decision::Excluded,
