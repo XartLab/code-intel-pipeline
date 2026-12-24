@@ -18,9 +18,14 @@ mod tool_path;
 /// even enumerate: it is version-control plumbing, not repository content,
 /// and neither `sentrux scan` nor `sentrux dsm` ever treated it as a
 /// candidate.
+///
+/// With `visible_directories`, a directory outside that set is one candidate,
+/// its path ending in `/`, instead of one per file inside: everything in it is
+/// ignored, and virtual environments or worktrees hold a million files.
 pub(crate) fn walk_candidates(
     root: &Path,
     directory: &Path,
+    visible_directories: Option<&BTreeSet<String>>,
     out: &mut Vec<String>,
 ) -> Result<(), String> {
     let entries = match fs::read_dir(directory) {
@@ -51,11 +56,7 @@ pub(crate) fn walk_candidates(
         if file_type.is_symlink() {
             continue;
         }
-        if file_type.is_dir() {
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            walk_candidates(root, &path, out)?;
+        if file_type.is_dir() && entry.file_name() == ".git" {
             continue;
         }
         let relative = path
@@ -63,9 +64,43 @@ pub(crate) fn walk_candidates(
             .map_err(|error| format!("relativize {}: {error}", path.display()))?
             .to_string_lossy()
             .replace('\\', "/");
-        out.push(relative);
+        if !file_type.is_dir() {
+            out.push(relative);
+        } else if visible_directories.is_none_or(|visible| visible.contains(&relative)) {
+            walk_candidates(root, &path, visible_directories, out)?;
+        } else if holds_a_file(&path) {
+            out.push(format!("{relative}/"));
+        }
     }
     Ok(())
+}
+
+/// Empty directories were never candidates.
+fn holds_a_file(directory: &Path) -> bool {
+    fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => entry.file_name() != ".git" && holds_a_file(&entry.path()),
+            Ok(kind) => !kind.is_symlink(),
+            Err(_) => false,
+        })
+}
+
+/// Every directory on the way to a visible file.
+pub(crate) fn directories_of(files: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut directories = BTreeSet::new();
+    for file in files {
+        let mut path = file.as_str();
+        while let Some((parent, _)) = path.rsplit_once('/') {
+            if !directories.insert(parent.to_string()) {
+                break;
+            }
+            path = parent;
+        }
+    }
+    directories
 }
 
 fn normalize_path(path: &str) -> String {

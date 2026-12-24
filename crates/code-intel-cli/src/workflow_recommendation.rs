@@ -10,6 +10,9 @@ use super::{publish_named, AdapterArtifact, AdapterError, AdapterOutput};
 use crate::adapter_contract::AdapterDomainVerdict;
 use crate::artifact_ref::VerifiedArtifact;
 
+#[path = "repository_files.rs"]
+mod repository_files;
+
 const EXCLUDED_DIRS: &[&str] = &[
     ".git",
     "target",
@@ -116,11 +119,12 @@ const ALTERNATIVE_CANDIDATES: &[fn(&CandidateInputs) -> Value] = &[
 ];
 
 fn recommend(repo: &Path, auto: bool) -> Result<Value, AdapterError> {
-    let (files, lines) = source_metrics(repo);
+    let paths = project_files(repo);
+    let (files, lines) = source_metrics(repo, &paths);
     let governance = governance(repo);
     let collaboration = collaboration(repo);
     let cicd_score = cicd_score(repo);
-    let has_tests = has_tests(repo);
+    let has_tests = has_tests(&paths);
 
     let spec = spec_recommendation(
         files,
@@ -170,47 +174,30 @@ fn recommend(repo: &Path, auto: bool) -> Result<Value, AdapterError> {
     }))
 }
 
-fn source_metrics(repo: &Path) -> (usize, usize) {
+/// The repository's own files, without build output and vendored code.
+fn project_files(repo: &Path) -> Vec<String> {
+    let mut paths = repository_files::list(repo);
+    paths.retain(|path| !path.split('/').any(|part| EXCLUDED_DIRS.contains(&part)));
+    paths
+}
+
+fn source_metrics(repo: &Path, paths: &[String]) -> (usize, usize) {
     let mut files = 0;
     let mut lines = 0;
-    visit_files(repo, &mut |path| {
-        if path
+    for path in paths {
+        if Path::new(path)
             .extension()
             .and_then(|v| v.to_str())
             .is_some_and(|ext| SOURCE_EXTENSIONS.contains(&ext))
         {
             files += 1;
-            if let Ok(bytes) = fs::read(path) {
+            if let Ok(bytes) = fs::read(repo.join(path)) {
                 lines += bytes.iter().filter(|byte| **byte == b'\n').count()
                     + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
             }
         }
-    });
-    (files, lines)
-}
-
-fn visit_files(root: &Path, visit: &mut impl FnMut(&Path)) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_symlink() {
-            continue;
-        }
-        let path = entry.path();
-        let name = entry.file_name();
-        if EXCLUDED_DIRS.iter().any(|excluded| name == *excluded) {
-            continue;
-        }
-        if file_type.is_dir() {
-            visit_files(&path, visit);
-        } else if file_type.is_file() {
-            visit(&path);
-        }
     }
+    (files, lines)
 }
 
 fn validate_proposal(value: &Value) -> Result<(), AdapterError> {
@@ -344,39 +331,19 @@ fn cicd_score(repo: &Path) -> i64 {
         * 10
 }
 
-fn has_tests(repo: &Path) -> bool {
-    let mut found = false;
-    visit_files(repo, &mut |path| {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            return;
-        };
-        let lower = name.to_ascii_lowercase();
-        let stem = Path::new(&lower)
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default();
-        let relative = path.strip_prefix(repo).unwrap_or(path);
-        let in_test_dir = relative.components().any(|component| {
-            component
-                .as_os_str()
-                .to_str()
-                .map(|value| {
-                    matches!(
-                        value.to_ascii_lowercase().as_str(),
-                        "test" | "tests" | "__tests__"
-                    )
-                })
-                .unwrap_or(false)
-        });
-        let test_named = stem.ends_with("_test")
+fn has_tests(paths: &[String]) -> bool {
+    paths.iter().any(|path| {
+        let lower = path.to_ascii_lowercase();
+        let (directories, name) = lower.rsplit_once('/').unwrap_or(("", lower.as_str()));
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        directories
+            .split('/')
+            .any(|part| matches!(part, "test" | "tests" | "__tests__"))
+            || stem.ends_with("_test")
             || stem.ends_with("_tests")
-            || lower.contains(".spec.")
-            || lower.contains(".test.");
-        if in_test_dir || test_named {
-            found = true;
-        }
-    });
-    found
+            || name.contains(".spec.")
+            || name.contains(".test.")
+    })
 }
 
 fn spec_recommendation(
@@ -601,6 +568,36 @@ fn bmad_recommendation(
 mod tests {
     use super::*;
     #[test]
+    fn ignored_directories_do_not_count_as_the_project() {
+        let root = std::env::temp_dir().join(format!(
+            "workflow-recommendation-ignored-{}-{}",
+            std::process::id(),
+            module_path!().replace("::", "-")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for path in [
+            "src/lib.rs",
+            "envs/lib/other.rs",
+            "envs/tests/other_test.rs",
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "fn main() {}\n").unwrap();
+        }
+        std::fs::write(root.join(".gitignore"), "envs/\n").unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let paths = project_files(&root);
+        assert_eq!(source_metrics(&root, &paths), (1, 1));
+        assert!(!has_tests(&paths));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn ignores_excluded_directories_and_counts_rust_source() {
         let root =
             std::env::temp_dir().join(format!("workflow-recommendation-{}", std::process::id()));
@@ -610,7 +607,7 @@ mod tests {
         fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
         fs::write(root.join("src/no-final-newline.rs"), "let x = 1;").unwrap();
         fs::write(root.join("target/generated.rs"), "\n\n").unwrap();
-        assert_eq!(source_metrics(&root), (2, 2));
+        assert_eq!(source_metrics(&root, &project_files(&root)), (2, 2));
         let _ = fs::remove_dir_all(root);
     }
 
@@ -623,10 +620,10 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src")).unwrap();
         fs::write(root.join("src/contest.rs"), "fn main() {}\n").unwrap();
-        assert!(!has_tests(&root));
+        assert!(!has_tests(&project_files(&root)));
         fs::create_dir_all(root.join("Tests")).unwrap();
         fs::write(root.join("Tests/contract.rs"), "#[test]\nfn works() {}\n").unwrap();
-        assert!(has_tests(&root));
+        assert!(has_tests(&project_files(&root)));
         let _ = fs::remove_dir_all(root);
     }
 

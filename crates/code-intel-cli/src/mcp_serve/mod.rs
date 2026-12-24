@@ -31,6 +31,8 @@ mod handlers;
 mod tools;
 
 #[cfg(test)]
+mod served_impact_tests;
+#[cfg(test)]
 mod tests;
 
 /// The MCP revisions this server implements — deliberately just one.
