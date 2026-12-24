@@ -68,6 +68,24 @@ fn passages_shrink_with_rank_and_the_rest_are_only_named() {
 }
 
 #[test]
+fn a_long_named_file_leaves_room_for_the_others() {
+    let long = "timeout = 1\n".repeat(1000);
+    let files = [
+        ("src/config.py", long.as_str()),
+        ("src/pool.py", "def release():\n    timeout = 2\n"),
+    ];
+    let answer = answer("room", &files, "timeout not released, see src/config.py");
+    let passages = |path: &str| {
+        answer
+            .lines()
+            .filter(|line| line.starts_with(path) && line.contains('-'))
+            .count()
+    };
+    assert_eq!(passages("src/config.py:"), 5, "{answer}");
+    assert_eq!(passages("src/pool.py:"), 1, "{answer}");
+}
+
+#[test]
 fn a_shortened_passage_keeps_the_matching_lines_and_their_numbers() {
     assert_eq!(densest(&[0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0], 3), 2);
     assert_eq!(densest(&[1.0, 0.0, 0.0, 0.0, 3.0], 2), 3);

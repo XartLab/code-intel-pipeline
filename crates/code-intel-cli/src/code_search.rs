@@ -20,6 +20,8 @@ const STRIDE_LINES: usize = 40;
 /// Lines shown of the best passage, the second, and each one after that.
 const PASSAGE_LINES: [usize; 3] = [WINDOW_LINES, 40, 20];
 const MAX_PASSAGES: usize = 10;
+/// A long file the query names must not fill the answer by itself.
+const MAX_PASSAGES_PER_FILE: usize = 5;
 /// Files named after the passages, without their text.
 const MAX_MORE_FILES: usize = 5;
 const MAX_TEXT_CHARS: usize = 24_000;
@@ -312,10 +314,11 @@ fn render(
     let mut more: Vec<&Window> = Vec::new();
     for window in ranked {
         if passages.len() < MAX_PASSAGES {
-            let overlaps = passages.iter().any(|other| {
-                other.file == window.file && other.start.abs_diff(window.start) < WINDOW_LINES
-            });
-            if !overlaps {
+            let same_file = passages.iter().filter(|other| other.file == window.file);
+            let overlaps = same_file
+                .clone()
+                .any(|other| other.start.abs_diff(window.start) < WINDOW_LINES);
+            if !overlaps && same_file.count() < MAX_PASSAGES_PER_FILE {
                 passages.push(window);
             }
         } else if more.len() == MAX_MORE_FILES {
