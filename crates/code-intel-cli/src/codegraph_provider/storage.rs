@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 use super::{process::hash_file, Failure};
 
 pub(super) const MARKER: &str = "code-intel-snapshot.json";
-const CACHE_IGNORE: &str = "# CodeGraph data files — local to each machine, not for committing.\n# Ignore everything in .codegraph/ except this file itself, so transient\n# files (the database, daemon.pid, sockets, logs) never show up in git.\n*\n!.gitignore\n";
+/// Upstream's own local-only form: the cache hides itself too, so indexing a
+/// repository leaves its `git status` unchanged.
+const CACHE_IGNORE: &str = "*\n";
 
 pub(super) fn resolve_root(explicit: Option<&Path>, repo: &Path) -> Result<PathBuf, Failure> {
     let requested = crate::artifacts::resolve_artifact_root(explicit)

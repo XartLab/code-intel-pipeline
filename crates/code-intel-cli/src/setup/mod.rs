@@ -3,11 +3,13 @@
 //! The Skill's `bootstrap.py` downloads, verifies and extracts a release, then
 //! runs the release's own binary with `setup` (#401, DR-0018). Setup installs
 //! the binary into the bin directory, persists `PATH` and `CODE_INTEL_HOME`,
-//! installs the Skill for agents, registers the MCP server with them, optionally
+//! installs the Skill for agents, registers the MCP server with them, downloads
+//! the reviewed CodeGraph engine behind `get_code_context`, optionally
 //! records the repository language, and ends with the doctor probe. Missing
 //! external tools are reported with an install command, never installed: the
 //! install itself still succeeds.
 
+mod codegraph;
 mod env;
 mod mcp;
 mod skills;
@@ -97,6 +99,7 @@ struct Options {
     modify_path: bool,
     skills: bool,
     mcp: bool,
+    codegraph: bool,
     doctor: bool,
     json: bool,
 }
@@ -110,6 +113,7 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         modify_path: true,
         skills: true,
         mcp: true,
+        codegraph: true,
         doctor: true,
         json: false,
     };
@@ -153,6 +157,10 @@ fn parse(raw: &[String]) -> Result<Options, String> {
             }
             "--no-mcp" => {
                 options.mcp = false;
+                1
+            }
+            "--no-codegraph" => {
+                options.codegraph = false;
                 1
             }
             "--skip-doctor" => {
@@ -240,6 +248,9 @@ fn setup(options: &Options, platform: &str, release_root: &Path) -> Value {
     // Never point an agent at a binary that is not there.
     if options.mcp && !actions[0].is_failed() {
         actions.extend(mcp::register(&bin.join(paths::binary_name(platform))));
+    }
+    if options.codegraph && !actions[0].is_failed() {
+        actions.push(codegraph::install());
     }
     if let (Some(language), Some(repo)) = (&options.language, &options.repo_path) {
         actions.push(

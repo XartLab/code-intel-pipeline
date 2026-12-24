@@ -62,11 +62,22 @@ impl Engine {
         let executable = match env::var_os("CODE_INTEL_CODEGRAPH_BIN") {
             Some(value) => {
                 let path = PathBuf::from(value);
-                if !path.is_absolute() { return Err(Failure::usage("CODE_INTEL_CODEGRAPH_BIN must be absolute")); }
-                if !path.is_file() { return Err(Failure::unavailable(format!("CodeGraph executable unavailable: {}", path.display()))); }
+                if !path.is_absolute() {
+                    return Err(Failure::usage("CODE_INTEL_CODEGRAPH_BIN must be absolute"));
+                }
+                if !path.is_file() {
+                    return Err(Failure::unavailable(format!(
+                        "CodeGraph executable unavailable: {}",
+                        path.display()
+                    )));
+                }
                 path
             }
-            None => super::tool_path::locate("codegraph", None).ok_or_else(|| Failure::unavailable("CodeGraph is not installed on absolute PATH; install official CodeGraph >=1.6.7"))?,
+            None => super::bundle::installed_launcher()
+                .or_else(|| super::tool_path::locate("codegraph", None))
+                .ok_or_else(|| {
+                    Failure::unavailable("CodeGraph is not installed; the reviewed engine is 1.6.7")
+                })?,
         };
         let executable = fs::canonicalize(executable)
             .map_err(|e| Failure::io(format!("resolve CodeGraph executable: {e}")))?;

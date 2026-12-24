@@ -86,6 +86,11 @@ pub(crate) fn install() -> Result<Installed, String> {
         return Ok(Installed::Already(path));
     }
     let package = package().ok_or("CodeGraph publishes no engine for this platform")?;
+    // stderr, so `--json` output stays one document.
+    eprintln!(
+        "Downloading the CodeGraph {VERSION} engine ({} MB)...",
+        package.size / 1_000_000
+    );
     let archive = download(&package)?;
     let destination = directory();
     install_archive(&archive, &package, &destination)?;

@@ -327,6 +327,7 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
             "--no-modify-path",
             "--no-skills",
             "--no-mcp",
+            "--no-codegraph",
             "--skip-doctor",
             "--json",
         ],

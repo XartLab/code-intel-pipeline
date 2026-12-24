@@ -1,5 +1,6 @@
 //! Explicit, advisory CodeGraph boundary. Rust owns input identity, cache
 //! freshness and A04 admission; the installed engine owns all graph semantics.
+pub(crate) mod bundle;
 mod parser;
 mod process;
 mod scope;
@@ -17,7 +18,75 @@ use serde_json::{json, Value};
 use parser::Request;
 use process::Engine;
 
+pub(crate) const INSTALL_COMMAND: &str = "code-intel provider codegraph install";
+
+/// Bring the repository's index up to date, building it when `sync` cannot.
+/// `Ok(false)` means there is no engine on this machine.
+pub(crate) fn refresh(repo: &Path) -> Result<bool, String> {
+    let run_operation = |operation: &str| {
+        Request::parse(&[
+            operation.into(),
+            "--repo".into(),
+            repo.to_string_lossy().into_owned(),
+        ])
+        .map(|request| run(&request))
+        .map_err(|error| error.message)
+    };
+    let (code, status) = run_operation("status")?;
+    if code == 69 {
+        return Ok(false);
+    }
+    if code == 0 && status["cache"]["usable"] == true {
+        return Ok(true);
+    }
+    if code == 0 && status["cache"]["binding"] == "stale" && run_operation("sync")?.0 == 0 {
+        return Ok(true);
+    }
+    match run_operation("index")? {
+        (0, _) => Ok(true),
+        (_, result) => Err(first_diagnostic(&result)),
+    }
+}
+
+fn first_diagnostic(result: &Value) -> String {
+    result["diagnostics"][0]
+        .as_str()
+        .unwrap_or("CodeGraph failed without a diagnostic")
+        .to_string()
+}
+
+/// What an agent should run before asking again.
+fn next_command(code: i32, binding: &Value, message: &str, repo: &str) -> Option<String> {
+    if code == 69 {
+        return Some(format!(
+            "{INSTALL_COMMAND} && code-intel provider codegraph index --repo \"{repo}\""
+        ));
+    }
+    let operation = match binding.as_str()? {
+        "stale" => "sync",
+        // `missing` is also the default before the cache was looked at.
+        "missing" if !message.contains("cache") => return None,
+        "missing" | "unbound" | "invalid" => "index",
+        _ => return None,
+    };
+    Some(format!(
+        "code-intel provider codegraph {operation} --repo \"{repo}\""
+    ))
+}
+
 pub(crate) fn run_raw(raw: &[String]) -> i32 {
+    if raw == ["install"] {
+        return match bundle::install() {
+            Ok(bundle::Installed::Now(path) | bundle::Installed::Already(path)) => {
+                println!("CodeGraph {}: {}", bundle::VERSION, path.display());
+                0
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                69
+            }
+        };
+    }
     let request = match Request::parse(raw) {
         Ok(request) => request,
         Err(error) => {
@@ -47,7 +116,15 @@ pub(crate) fn explore(repo: &Path, query: &str, artifact_root: &Path) -> Result<
     if code == 0 {
         Ok(result)
     } else {
-        Err(result.to_string())
+        let repo = repo.to_string_lossy();
+        let repo = repo.trim_start_matches(r"\\?\");
+        let message = first_diagnostic(&result);
+        Err(
+            match next_command(code, &result["cache"]["binding"], &message, repo) {
+                Some(command) => format!("{message}; run: {command}"),
+                None => message,
+            },
+        )
     }
 }
 
@@ -364,5 +441,25 @@ impl Failure {
             message: message.into(),
             raw: Some(raw_output(output, "text").unwrap_or_else(|error| error.raw.unwrap())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_command;
+    use serde_json::json;
+
+    #[test]
+    fn a_refused_query_names_the_command_that_fixes_it() {
+        let next = |code, binding: &str| {
+            next_command(code, &json!(binding), "no local CodeGraph cache", "/repo")
+        };
+        assert!(next(69, "missing").unwrap().contains("codegraph install"));
+        assert!(next(65, "missing").unwrap().contains("codegraph index"));
+        assert!(next(65, "unbound").unwrap().contains("codegraph index"));
+        assert!(next(65, "stale").unwrap().contains("codegraph sync"));
+        assert!(next(70, "current").is_none());
+        let unrelated = "artifact root must be outside the source repository";
+        assert!(next_command(65, &json!("missing"), unrelated, "/repo").is_none());
     }
 }

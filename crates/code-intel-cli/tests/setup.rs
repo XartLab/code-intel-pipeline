@@ -53,6 +53,8 @@ impl Fixture {
             .arg("--release-root")
             .arg(self.root.join("release"))
             .arg("--json")
+            // The download has its own real-network contract.
+            .arg("--no-codegraph")
             .args(extra)
             .env("HOME", self.home())
             .env("USERPROFILE", self.home())

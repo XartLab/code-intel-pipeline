@@ -742,3 +742,57 @@ fn real_upstream_index_bound_by_another_engine_version_must_be_rebuilt() {
         "leaf.ts"
     ));
 }
+
+#[test]
+#[ignore = "downloads the pinned engine from the npm registry; CI runs --ignored"]
+fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
+    let project = Project::new();
+    let home = project.root.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let isolate = |command: &mut Command| {
+        command
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("LOCALAPPDATA", home.join("AppData/Local"))
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("CODE_INTEL_CODEGRAPH_BIN");
+    };
+    let mut install = common::cli_in(&project.root);
+    install.args(["provider", "codegraph", "install"]);
+    isolate(&mut install);
+    let output = install.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let mut run = common::cli_in(&project.root);
+    run.arg(&project.repo)
+        .args(["--mode", "lite", "--artifact-root"])
+        .arg(&project.artifacts);
+    isolate(&mut run);
+    let output = run.output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("get_code_context"), "{stderr}");
+
+    let mut explore = project.command("explore");
+    explore.args(["--query", "graph_leaf"]);
+    isolate(&mut explore);
+    let value = envelope(explore.output().unwrap(), 0);
+    assert_observation(&value);
+    assert!(value["result"].as_str().unwrap().contains("return 17"));
+    // The reviewed engine wins over the one CI installs on PATH.
+    let executable = PathBuf::from(value["provider"]["executable"].as_str().unwrap());
+    assert!(
+        executable.starts_with(fs::canonicalize(&home).unwrap()),
+        "{}",
+        executable.display()
+    );
+    let status = Command::new("git")
+        .current_dir(&project.repo)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+}

@@ -189,6 +189,7 @@ python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.7 --chann
 - 持久化 `PATH` 和 `CODE_INTEL_HOME`：Windows 写用户环境变量（新开终端生效）；macOS / Linux 写 `~/.config/code-intel/env.sh`，并在 `~/.profile`（以及存在的 `~/.bashrc` / `~/.bash_profile`，装了 zsh 时还有 `.zshenv`）里加一行 `. "…/env.sh"`。`--no-modify-path` 跳过这些修改。
 - 把 Skill 安装到 `~/.agents/skills/code-intel-pipeline`，并链接进 `~/.claude/skills` 和 `~/.codex/skills`（不允许链接时改为复制；已存在且不匹配的目录会被改名为 `<name>.replaced-<hex>`，从不删除）。`--no-skills` 跳过。
 - 通过 `claude`、`codex` 自己的 CLI 把 `code-intel serve --mcp` 登记为用户级 MCP server；已有的 `code-intel` 条目保留不动，某个 CLI 不在 `PATH` 上时给出手动命令。`--no-mcp` 跳过。
+- 从 npm 官方源下载 `get_code_context` 用的 CodeGraph 引擎（52–66 MB，解压后约 300 MB），用写在二进制里的 SHA-512 校验，装进数据目录，不影响你自己的 npm 包。`--no-codegraph` 跳过；下载失败不影响安装，之后运行 `code-intel provider codegraph install` 补装。装好后，每次运行 `code-intel <仓库>` 会顺带更新索引（存在仓库的 `.codegraph/`，不出现在 `git status` 里）。
 - 最后运行 doctor（`--skip-doctor` 跳过）。缺失的外部工具（`rg`、`git`、`python`、`repowise`）会连同安装命令一起报告，`setup` 自己从不安装系统工具。
 
 重复运行是幂等的。其余参数：`--release-root`、`--repo-path`、`--platform`、`--json`。Artifact 默认写到 `<数据目录>/artifacts`（各平台相同）。

@@ -290,7 +290,7 @@ pub(super) fn execute_command(
             Ok((exit_code, output)) => Ok(buffered_outcome(
                 exit_code,
                 render_primary_success(&arguments, &output),
-                String::new(),
+                refresh_code_context(&arguments.repo),
             )),
             Err(error) => Err(CommandError::Primary {
                 json: arguments.json,
@@ -604,6 +604,20 @@ fn render_primary_summary(output: &Value) -> String {
     }
     lines.extend(missing_baseline_hint(output));
     format!("{}\n", lines.join("\n"))
+}
+
+/// Keep `get_code_context` answering for this repository. The index is advisory
+/// (DR-0017), so nothing here changes the run's result or exit code, and the
+/// notes go to stderr.
+fn refresh_code_context(repo: &Path) -> String {
+    match crate::codegraph_provider::refresh(repo) {
+        Ok(true) => String::new(),
+        Ok(false) => format!(
+            "Note: get_code_context is off until its engine is installed: {}\n",
+            crate::codegraph_provider::INSTALL_COMMAND
+        ),
+        Err(error) => format!("Note: get_code_context has no current index: {error}\n"),
+    }
 }
 
 /// The usual reason a first run is undecided: the repository has no structural

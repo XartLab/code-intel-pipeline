@@ -54,18 +54,18 @@
       },
       "source": {
         "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs",
-        "sha256": "10842053d8f4e769c8f3e6c441cd8ce6c9866f0bbaabbb286d0e433fce79c495"
+        "sha256": "dccf476b4bc7507b0774447cded7e995b1d22e188e51f9fc730ee544596ba6f7"
       },
       "conformance": {
         "path": "crates/code-intel-cli/tests/codegraph_provider.rs",
-        "sha256": "1510cd5840154c06a9f27757fe22404275b5dd2ab4aa6189b8f152a1f3145a22",
+        "sha256": "7db6f2a3aca69588ade0dced8735aa1359c1e4a088399db391783a350eedc518",
         "testName": "real_upstream_edges_source_and_add_change_delete_sync_are_snapshot_bound"
       }
     }
   ],
   "economics": {
     "benefit": { "metric": "semantic CLI operations exercised by real upstream conformance", "value": 11, "unit": "operations; not a performance or recall improvement" },
-    "cost": { "metric": "adapter-specific Rust modules maintained", "value": 5, "unit": "modules; excludes existing shared infrastructure and external engine" },
+    "cost": { "metric": "adapter-specific Rust modules maintained", "value": 6, "unit": "modules; excludes existing shared infrastructure and external engine" },
     "benefitEvidence": {
       "evidenceIds": ["crates/code-intel-cli/tests/codegraph_provider.rs", "https://github.com/2233admin/code-intel-pipeline/actions/runs/37843240232"],
       "checkedAt": 1791495348,
@@ -99,15 +99,16 @@
     }
   },
   "ownedModifications": [
-    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "10842053d8f4e769c8f3e6c441cd8ce6c9866f0bbaabbb286d0e433fce79c495" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/mod.rs", "description": "Optional CLI entry, shared snapshot-bound execution and A04 evidence admission", "sha256": "dccf476b4bc7507b0774447cded7e995b1d22e188e51f9fc730ee544596ba6f7" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/parser.rs", "description": "Public operation/path/argument contract", "sha256": "69a30426544da2e159592f54f11cd614e7147fd6c8f61318edef076d6200649c" },
-    { "path": "crates/code-intel-cli/src/codegraph_provider/process.rs", "description": "Trusted version-aware cross-platform launcher and fixed official SDK transport", "sha256": "61934433c44a596522cd46fee44b285de42a5f7c927aa4134734dfb75fc7b961" },
-    { "path": "crates/code-intel-cli/src/codegraph_provider/storage.rs", "description": "Ignored binding, lock, database/WAL fingerprints and persisted payload", "sha256": "f7f920370444d8fd33a5a9e4b82b54e15c4ed52ae519c1c8f87825c033a22a7a" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/process.rs", "description": "Trusted version-aware cross-platform launcher and fixed official SDK transport", "sha256": "7dd7563b652548fd7c3392dd6656c3d4668e3eaf7c5cc7f806ee82b64c30d596" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/storage.rs", "description": "Ignored binding, lock, database/WAL fingerprints and persisted payload", "sha256": "f808193442d1cc61f636df1e80a87450e99ee385695052547d103e26be4aa972" },
+    { "path": "crates/code-intel-cli/src/codegraph_provider/bundle.rs", "description": "Pinned download, verification and extraction of the reviewed engine", "sha256": "f2ba98d88dd93a5030193487d8dc00b22191ac5c5ee03bd21338a7f94e4f05a7" },
     { "path": "crates/code-intel-cli/src/codegraph_provider/scope.rs", "description": "Actual upstream inventory and explicit file reads constrained to hashed regular sources", "sha256": "897ad45819982656ea7422494a8bc67a40ce302410d9a98fb636e747fa1fc88c" },
     { "path": "crates/code-intel-cli/src/cli/command_catalog/routes/provider_routes.rs", "description": "Public optional-provider route alongside existing provider contracts" },
     { "path": "crates/code-intel-cli/src/mcp_serve/handlers.rs", "description": "Repository-pinned get_code_context query handler; cannot request writes or redirect repository" },
     { "path": "crates/code-intel-cli/src/mcp_serve/tools.rs", "description": "Closed source-read-only get_code_context descriptor with explicit local-artifact effects" },
-    { "path": "crates/code-intel-cli/tests/codegraph_provider.rs", "description": "Public failures and real upstream source/edge/staleness/scope transition conformance", "sha256": "1510cd5840154c06a9f27757fe22404275b5dd2ab4aa6189b8f152a1f3145a22" }
+    { "path": "crates/code-intel-cli/tests/codegraph_provider.rs", "description": "Public failures and real upstream source/edge/staleness/scope transition conformance", "sha256": "7db6f2a3aca69588ade0dced8735aa1359c1e4a088399db391783a350eedc518" }
   ],
   "rollback": {
     "strategy": "Stop explicit CodeGraph calls or omit get_code_context; native CodeNexus and committed-run gates remain independent. Keep content-addressed evidence referenced by admission. No source migration, default DAG switch or main release is part of this deployment.",
