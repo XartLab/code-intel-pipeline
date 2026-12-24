@@ -290,7 +290,7 @@ pub(super) fn execute_command(
             Ok((exit_code, output)) => Ok(buffered_outcome(
                 exit_code,
                 render_primary_success(&arguments, &output),
-                refresh_code_context(&arguments.repo),
+                refresh_code_context(&arguments),
             )),
             Err(error) => Err(CommandError::Primary {
                 json: arguments.json,
@@ -608,9 +608,10 @@ fn render_primary_summary(output: &Value) -> String {
 
 /// Keep `get_code_context` answering for this repository. The index is advisory
 /// (DR-0017), so nothing here changes the run's result or exit code, and the
-/// notes go to stderr.
-fn refresh_code_context(repo: &Path) -> String {
-    match crate::codegraph_provider::refresh(repo) {
+/// notes go to stderr; a successful `--json` run keeps stderr empty.
+fn refresh_code_context(arguments: &PrimaryArgs) -> String {
+    match crate::codegraph_provider::refresh(&arguments.repo) {
+        _ if arguments.json => String::new(),
         Ok(true) => String::new(),
         Ok(false) => format!(
             "Note: get_code_context is off until its engine is installed: {}\n",
