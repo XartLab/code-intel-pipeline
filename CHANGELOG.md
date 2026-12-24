@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2-beta.8] — 2026-12-24
+
+`get_code_context` works after `code-intel setup` alone, on CodeGraph 1.6.7.
+
 ### Added
 
 - **`get_code_context` 开箱即用**：`code-intel setup` 下载并校验 CodeGraph 引擎（`--no-codegraph` 跳过，也可单独运行 `code-intel provider codegraph install`）；`code-intel <仓库>` 顺带建立或更新索引，最多花 5 分钟，失败只在 stderr 提示，不影响分析结果，`CODE_INTEL_CODEGRAPH_REFRESH=off` 可关闭；引擎或索引没准备好时，MCP 直接给出要运行的命令。
@@ -19,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **失败的 CodeGraph 索引不再被当成可用**：`index` 和 `sync` 完成后先核对引擎自己报告的状态，失败或中断时拒绝绑定，覆盖不全时在 `diagnostics` 里说明。
 - **被中断的 CodeGraph 操作不再锁死索引**：改用操作系统锁，进程结束就释放，不用再手动删锁文件。
+- **`configs-v*` 发布流程能走完了**：草稿改用能读草稿的方式下载校验，重跑时丢弃上次留下的草稿重建，公开后再核对 tag 和资产，且不会被标成 latest。
 
 ## [0.7.2-beta.7] — 2026-12-24
 

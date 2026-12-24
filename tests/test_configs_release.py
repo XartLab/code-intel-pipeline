@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_SCRIPT = ROOT / ".github" / "scripts" / "ci.py"
@@ -197,6 +198,32 @@ class PackagedInventory(unittest.TestCase):
         self.assertIn("pull_request:", text)
         self.assertIn("if: ${{ needs.configs-gate.outputs.publish == 'true' }}", text)
         self.assertNotIn("--clobber", text)
+
+    def test_the_draft_is_not_verified_through_the_path_that_refuses_drafts(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        staged, public = text.split('gh release edit "$TAG" --draft=false')
+        self.assertIn('gh release download "$TAG" --dir "$work"', staged)
+        self.assertIn('--tag "$TAG" --dist "$work"', staged)
+        self.assertNotIn('--tag "$TAG" --dir', staged)
+        self.assertIn('diff -r dist "$public"', public)
+
+    def test_a_configuration_release_never_becomes_latest(self) -> None:
+        # The installer's stable channel resolves `releases/latest`.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('gh release create "$TAG" --latest=false', text)
+        self.assertIn('gh release edit "$TAG" --draft=false --latest=false', text)
+
+    def test_a_download_needs_an_empty_directory_not_a_missing_one(self) -> None:
+        names = verifier.expected_asset_names(self.tag)
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            verifier, "release_assets", return_value={name: name for name in names}
+        ), mock.patch.object(verifier, "fetch", return_value=b"x"):
+            load = lambda: verifier.load_release_files(
+                "download", self.tag, "owner/name", None, "", Path(temporary)
+            )
+            self.assertEqual(sorted(load()), sorted(names))
+            with self.assertRaises(verifier.VerificationError):
+                load()
 
 
 class CompatibilityGateTests(unittest.TestCase):

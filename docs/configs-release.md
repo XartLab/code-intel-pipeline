@@ -38,8 +38,8 @@ manifest 的字段形状由 `code-intel-configs-manifest.v1` 固定，改字段�
 
 - 比较用 SemVer 优先级（semver.org §11），不是字符串序、也不是数字前缀：
   `0.7.2-beta.10 > 0.7.2-beta.7`，`0.8.0-alpha.1 < 0.8.0`。
-- **没有已发布二进制满足这个区间**。`v0.7.1` 与 `v0.7.2-beta.6` 都早于 #123 的修复
-  `d131f3f`，`v0.7.1` 上仍会复现 `failureNode=evidence.graph`、
+- **第一个满足这个区间的已发布二进制是 `v0.7.2-beta.7`**。`v0.7.1` 与 `v0.7.2-beta.6` 都早于
+  #123 的修复 `d131f3f`，`v0.7.1` 上仍会复现 `failureNode=evidence.graph`、
   `diagnostic="JSON input exceeds 8388608 bytes"`。配置包不修复二进制，这一点在 release
   notes 里显式声明。
 - 区间之外一律 fail closed：校验器非零退出，并指出「实际版本 / 声明下限 / 原因」。
@@ -108,14 +108,18 @@ python scripts/verify_configs_release.py --classify \
 
 | 触发 | 行为 |
 |---|---|
-| push 到 main 且改动落在配置面 | 构建 → 验收 → 打包 → 草稿发布 → 净环境校验 → 转正式 |
+| push 到 main 且改动落在配置面 | 构建 → 验收 → 打包 → 草稿发布 → 净环境校验 → 转正式 → 复验公开资产 |
 | 同一批路径的 pull_request | 同一条门禁，干跑，`contents: read`，不发布 |
 | `workflow_dispatch`（仅 main） | 对当前 `configs/version.json` 重跑；tag 与版本文件不一致直接失败 |
 
 - 版本号只由 `configs/version.json` 决定。改版本号 = 发布授权；审阅者在 diff 里能看到。
 - 发布作业先建 **draft**，挂上资产后从空目录下载并校验；只有校验通过才
   `--draft=false` 转正。校验失败时不会留下一个「看起来已接受」的公开 release。
-- 上传不使用 `--clobber`：已存在的资产不会被静默替换。
+- 上传不使用 `--clobber`，已公开的 release 永不替换。失败的 run 留下的草稿从未公开，下次 run
+  会删掉它，再用自己的提交和资产重建。
+- 转正后确认 tag 指向本次提交，并重新下载公开资产，与通过门禁的文件逐字节比对；
+  不一致就撤回成草稿。
+- 配置包从不标成 GitHub 的 latest：安装器靠 latest 找稳定版二进制。
 - 校验日志与 acceptance 报告作为该次 run 的 artifact 保存，run 链接写进 release notes。
 
 ## 验收入口
