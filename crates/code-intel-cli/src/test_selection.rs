@@ -318,6 +318,8 @@ fn commit_paths(repo: &Path) -> Option<Vec<Vec<String>>> {
             HISTORY_COMMITS,
             "--relative",
             "--name-only",
+            "--no-renames",
+            "--no-show-signature",
             "--format=%x01",
         ])
         .output()

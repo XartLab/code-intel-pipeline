@@ -267,7 +267,7 @@ fn rust_test_commands(
 ) {
     if include_unit_tests && rust_source_test_commands(repo, changed, commands) {
         limitations.push(
-            "No Rust test was reachable through imports; one command runs the changed modules' unit tests, with a module-name filter for fast feedback. Run the package or workspace suite for completion."
+            "No suggested Rust test imports the changed files; one command runs the changed modules' unit tests, with a module-name filter for fast feedback. Run the package or workspace suite for completion."
                 .to_string(),
         );
     }
@@ -282,7 +282,7 @@ fn rust_test_commands(
         if rust_source_test_commands(repo, std::slice::from_ref(test), commands) {
             continue;
         }
-        let target = cargo_integration_target(&manifest, test);
+        let target = cargo_integration_target(repo, &manifest, test);
         let selection = manifests.entry(manifest).or_default();
         if let Some(target) = target {
             selection.0.insert(target);
@@ -383,7 +383,7 @@ fn nearest_manifest(repo: &std::path::Path, test: &str) -> Option<String> {
     }
 }
 
-fn cargo_integration_target(manifest: &str, test: &str) -> Option<String> {
+fn cargo_integration_target(repo: &std::path::Path, manifest: &str, test: &str) -> Option<String> {
     let manifest_dir = std::path::Path::new(manifest)
         .parent()
         .unwrap_or(std::path::Path::new(""));
@@ -398,6 +398,16 @@ fn cargo_integration_target(manifest: &str, test: &str) -> Option<String> {
             .and_then(|stem| stem.to_str())
             .map(str::to_string),
         ["tests", directory, "main.rs"] => Some((*directory).to_string()),
+        // A submodule kept beside its target: `tests/api/errors.rs` for `tests/api.rs`.
+        ["tests", directory, ..]
+            if repo
+                .join(manifest_dir)
+                .join("tests")
+                .join(format!("{directory}.rs"))
+                .is_file() =>
+        {
+            Some((*directory).to_string())
+        }
         _ => None,
     }
 }
@@ -454,12 +464,13 @@ mod tests {
         let repo = temp_repo("rust-targets");
         std::fs::create_dir_all(repo.join("crates/app/tests")).unwrap();
         std::fs::write(repo.join("crates/app/Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(repo.join("crates/app/tests/api.rs"), "mod errors;\n").unwrap();
 
         let (commands, limitations) = test_commands(
             &repo,
             &["crates/app/src/lib.rs".to_string()],
             &[
-                "crates/app/tests/api.rs".to_string(),
+                "crates/app/tests/api/errors.rs".to_string(),
                 "crates/app/tests/cli/main.rs".to_string(),
             ],
             false,

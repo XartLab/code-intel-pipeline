@@ -464,8 +464,7 @@ fn ignore_control_relevant(path: &str, scopes: &[String]) -> bool {
 /// run of a repository stale as soon as it finished. A tracked or edited one
 /// is still counted, through the index or as an ordinary control.
 fn is_own_cache_ignore(repo: &Path, path: &str) -> bool {
-    (path == ".codegraph/.gitignore" || path.ends_with("/.codegraph/.gitignore"))
-        && fs::read(repo.join(path)).is_ok_and(|bytes| bytes == b"*\n")
+    path == ".codegraph/.gitignore" && fs::read(repo.join(path)).is_ok_and(|bytes| bytes == b"*\n")
 }
 
 fn filesystem_ignore_controls(
@@ -1933,7 +1932,7 @@ mod tests {
     fn our_own_cache_ignore_file_is_not_an_input_but_an_edited_one_is() {
         let root = std::env::temp_dir().join(format!("ci-cache-ignore-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::create_dir_all(root.join(".codegraph")).unwrap();
         fs::write(root.join("a.txt"), "a\n").unwrap();
         let git = |args: &[&str]| {
             let status = Command::new("git")
@@ -1953,11 +1952,8 @@ mod tests {
                 .clone()
         };
         let before = identity();
-        for directory in [".codegraph", "nested/.codegraph"] {
-            fs::create_dir_all(root.join(directory)).unwrap();
-            fs::write(root.join(directory).join(".gitignore"), "*\n").unwrap();
-            assert_eq!(identity(), before, "{directory}");
-        }
+        fs::write(root.join(".codegraph/.gitignore"), "*\n").unwrap();
+        assert_eq!(identity(), before);
         fs::write(root.join(".codegraph/.gitignore"), "*\n!keep.txt\n").unwrap();
         assert_ne!(identity(), before);
         let _ = fs::remove_dir_all(root);

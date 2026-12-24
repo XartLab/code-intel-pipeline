@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **多个工作树跑过分析后，主仓库也能分析**（[#578](https://github.com/XartLab/code-intel-pipeline/issues/578)）：按目录名选用记录，不再报 `ambiguous repository key`。
-- **装了 CodeGraph 时，第一次分析的结论不再立刻过期**（[#579](https://github.com/XartLab/code-intel-pipeline/issues/579)）：我们自己写的 `.codegraph/.gitignore` 不再算作代码改动。
+- **装了 CodeGraph 时，第一次分析的结论不再立刻过期**（[#579](https://github.com/XartLab/code-intel-pipeline/issues/579)）：我们自己写的 `.codegraph/.gitignore` 不再算作代码改动。仓库里已有这个文件的，升级后旧结论会显示过期一次，重跑分析即可。
 
 ## [0.7.2-beta.8.1] — 2026-12-24
 

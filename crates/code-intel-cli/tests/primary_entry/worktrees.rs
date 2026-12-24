@@ -69,10 +69,19 @@ fn the_main_checkout_runs_when_several_worktrees_have_runs() {
     let before = query();
     assert!(!before.contains("ambiguous"), "{before}");
     assert!(!before.contains("\"matches\""), "{before}");
+    assert!(
+        before.contains("no committed authoritative run"),
+        "{before}"
+    );
 
     let run = run_lite_json(&repo, &artifacts);
     assert_eq!(run["outcome"], "completed", "{run}");
     let answer: serde_json::Value = serde_json::from_str(&query()).unwrap();
     assert_eq!(answer["repo"], "main-checkout", "{answer}");
     assert_eq!(answer["freshness"]["status"], "current", "{answer}");
+
+    // Its own record now exists next to theirs and keeps being the one used.
+    assert_eq!(run_lite_json(&repo, &artifacts)["outcome"], "completed");
+    let answer: serde_json::Value = serde_json::from_str(&query()).unwrap();
+    assert_eq!(answer["repo"], "main-checkout", "{answer}");
 }

@@ -19,9 +19,13 @@ default output (`freshness.status` stays `current` in both modes).
 
 The v1 implementation walks the verified Native Code Evidence import list in reverse from explicit
 `--changed` paths. Exact relative/module resolution is high confidence; a unique suffix resolution
-is medium confidence. Impacted test files become the minimal candidates. When the graph reaches no
-test, same-module test co-location is an explicit fallback. Returned commands are advisory strings
-only and are not executed.
+is medium confidence. Returned commands are advisory strings only and are not executed.
+
+At most ten test files are suggested, strongest link first. A test is linked to the change by having
+been edited together with it in Git history, importing it, being named after it, or mentioning it;
+`testSelection.evidence` names which. Without any link nothing is suggested, and `limitations` says
+so. History and test text are read from the checkout, not from the committed run. The list is a
+quick first pass, not coverage: run the full suite before finishing.
 
 Start command planning with the compiled CLI:
 
@@ -30,10 +34,10 @@ code-intel change impact --artifact-root <root> --repo <name> --repo-path <check
 ```
 
 The returned commands follow repository evidence instead of a global language default. Rust integration
-tests are narrowed to their owning `Cargo.toml` and exact `cargo test --test` targets; non-standard
-targets fall back to the owning package and name that extra work in `limitations`. When the import
-graph has no test edge, changed Rust source uses crate-local `--lib`/`--bins` unit tests with a
-module-name filter instead of expanding the whole co-located test directory. Python uses
+tests are narrowed to their owning `Cargo.toml` and exact `cargo test --test` targets; a file that
+belongs to no target is left out and named in `limitations`, and only when nothing else is left does
+the command run the owning package. When no suggested test imports the change, changed Rust source
+also gets crate-local `--lib`/`--bins` unit tests with a module-name filter. Python uses
 `uv run pytest` when a root `uv.lock` is present, otherwise `python -m pytest`. JavaScript and TypeScript
 honour the root `packageManager` declaration or lockfile before falling back to npm.
 
