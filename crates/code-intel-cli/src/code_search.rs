@@ -2,8 +2,9 @@
 //! unless a caller asks for the CodeGraph engine (#575).
 //!
 //! It needs no download, no index and no setup, so it cannot be stale. Files
-//! are cut into overlapping windows and ranked with BM25 over word stems;
-//! identifiers named in the query also favour the line that defines them.
+//! are cut into overlapping windows and ranked with BM25 over word stems and
+//! whole identifiers. Defining an identifier the query names, or being a file
+//! it names, counts for more; a test counts for less than the code it tests.
 //! Nothing here decides a gate.
 
 use std::collections::BTreeSet;
@@ -12,7 +13,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::hardened_git;
+use crate::{hardened_git, impact_graph};
 
 const WINDOW_LINES: usize = 60;
 const STRIDE_LINES: usize = 40;
@@ -23,8 +24,13 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FILES: usize = 50_000;
 const STEM_CHARS: usize = 6;
 
-/// Outranks any sum of term scores: the caller named this definition.
-const DEFINITION_BONUS: f64 = 1000.0;
+/// A query word in the path counts as this many in the text.
+const PATH_WEIGHT: u32 = 3;
+/// Shares of the best text score, added for a definition or a file the query
+/// names. A pasted issue names many, so neither may outrank everything else.
+const DEFINITION_BONUS: f64 = 0.5;
+const NAMED_FILE_BONUS: f64 = 0.5;
+const TEST_FILE_FACTOR: f64 = 0.5;
 
 const SOURCE_EXTENSIONS: &[&str] = &[
     "astro", "bash", "c", "cc", "clj", "cpp", "cs", "cxx", "dart", "erl", "ex", "exs", "fs", "go",
@@ -60,8 +66,12 @@ const DEFINING_WORDS: &[&str] = &[
 ];
 
 struct Query {
+    /// Word stems, counted first in every `counts`.
     terms: Vec<String>,
+    /// Names matched whole, counted after the stems.
     identifiers: Vec<String>,
+    /// Paths or bare file names mentioned in the query.
+    files: Vec<String>,
 }
 
 struct Window {
@@ -70,12 +80,13 @@ struct Window {
     counts: Vec<u32>,
     words: u32,
     defines: bool,
+    named: bool,
+    test: bool,
 }
 
 /// `Err` means the query itself has nothing to search for.
 pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
-    let query =
-        Query::parse(text).ok_or("query needs a word or identifier of three letters or more")?;
+    let query = Query::parse(text).ok_or("query needs a word or an identifier")?;
     let (mut files, mut truncated) = source_files(repo);
     truncated |= files.len() > MAX_FILES;
     files.truncate(MAX_FILES);
@@ -91,7 +102,7 @@ pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
             skipped += 1;
         }
     }
-    let matches = render(repo, &files, rank(&windows, query.terms.len()));
+    let matches = render(repo, &files, rank(&windows, query.width()));
     Ok(json!({
         "schema": "code-intel-code-search.v1",
         "engine": "keyword",
@@ -114,17 +125,43 @@ impl Query {
         });
         let words = text
             .split(|c: char| !is_identifier_char(c))
-            .filter(|word| word.len() > 2)
+            .filter(|word| !word.is_empty())
             .collect::<Vec<_>>();
+        let only_one = words.iter().filter(|word| word.len() > 2).count() == 1;
+        // `DB` or `io` alone leaves no stem, so the word itself is searched.
         let identifiers = words
             .iter()
-            .filter(|word| words.len() == 1 || looks_like_identifier(word))
+            .filter(|word| {
+                terms.is_empty() || (word.len() > 2 && (only_one || looks_like_identifier(word)))
+            })
             .map(|word| word.to_string())
-            .collect();
-        (!terms.is_empty()).then(|| Self {
+            .collect::<BTreeSet<_>>();
+        let files = text
+            .split(|c: char| !(is_identifier_char(c) || "./\\-".contains(c)))
+            .map(|name| name.replace('\\', "/"))
+            .map(|name| name.trim_matches(['.', '/']).to_string())
+            .filter(|name| is_source(name))
+            .collect::<BTreeSet<_>>();
+        (!terms.is_empty() || !identifiers.is_empty()).then(|| Self {
             terms: terms.into_iter().collect(),
-            identifiers,
+            identifiers: identifiers.into_iter().collect(),
+            files: files.into_iter().collect(),
         })
+    }
+
+    fn width(&self) -> usize {
+        self.terms.len() + self.identifiers.len()
+    }
+
+    /// The query names this file, by its path or by any tail of it.
+    fn names(&self, path: &str) -> bool {
+        let is_tail = |long: &str, short: &str| {
+            long.strip_suffix(short)
+                .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+        };
+        self.files
+            .iter()
+            .any(|name| is_tail(path, name) || is_tail(name, path))
     }
 
     fn count(&self, text: &str, counts: &mut [u32]) -> u32 {
@@ -140,14 +177,19 @@ impl Query {
     }
 
     fn scan(&self, file: usize, path: &str, content: &str, windows: &mut Vec<Window>) {
-        let mut path_counts = vec![0; self.terms.len()];
+        let mut path_counts = vec![0; self.width()];
         let path_words = self.count(path, &mut path_counts);
+        for count in &mut path_counts {
+            *count *= PATH_WEIGHT;
+        }
+        let (named, test) = (self.names(path), impact_graph::test_file(path));
         let lines = content
             .lines()
             .map(|line| {
-                let mut counts = vec![0; self.terms.len()];
+                let mut counts = vec![0; self.width()];
                 let words = self.count(line, &mut counts);
-                (counts, words, self.is_definition(line))
+                let defines = self.count_identifiers(line, &mut counts[self.terms.len()..]);
+                (counts, words, defines)
             })
             .collect::<Vec<_>>();
         for start in (0..lines.len()).step_by(STRIDE_LINES) {
@@ -157,6 +199,8 @@ impl Query {
                 counts: path_counts.clone(),
                 words: path_words,
                 defines: false,
+                named,
+                test,
             };
             for (counts, words, defines) in lines.iter().skip(start).take(WINDOW_LINES) {
                 for (total, count) in window.counts.iter_mut().zip(counts) {
@@ -169,8 +213,9 @@ impl Query {
         }
     }
 
-    /// The line introduces one of the named identifiers: `fn name`, `class Name`.
-    fn is_definition(&self, line: &str) -> bool {
+    /// Counts whole identifiers. True when the line introduces one of them:
+    /// `fn name`, `class Name`.
+    fn count_identifiers(&self, line: &str, counts: &mut [u32]) -> bool {
         if !self
             .identifiers
             .iter()
@@ -178,13 +223,19 @@ impl Query {
         {
             return false;
         }
-        let words = line
+        let mut defines = false;
+        let mut previous = "";
+        for word in line
             .split(|c: char| !is_identifier_char(c))
             .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>();
-        words.windows(2).any(|pair| {
-            DEFINING_WORDS.contains(&pair[0]) && self.identifiers.iter().any(|name| name == pair[1])
-        })
+        {
+            if let Some(index) = self.identifiers.iter().position(|name| name == word) {
+                counts[index] += 1;
+                defines |= DEFINING_WORDS.contains(&previous);
+            }
+            previous = word;
+        }
+        defines
     }
 }
 
@@ -200,20 +251,29 @@ fn rank(windows: &[Window], terms: usize) -> Vec<&Window> {
         .collect::<Vec<_>>();
     let mut scored = windows
         .iter()
-        .filter_map(|window| {
+        .map(|window| {
             let length = 0.25 + 0.75 * f64::from(window.words) / average.max(1.0);
-            let mut score = if window.defines {
-                DEFINITION_BONUS
-            } else {
-                0.0
-            };
+            let mut score = 0.0;
             for (count, weight) in window.counts.iter().zip(&weights) {
                 let count = f64::from(*count);
                 score += weight * count * 2.2 / (count + 1.2 * length);
             }
-            (score > 0.0).then_some((score, window))
+            (score, window)
         })
         .collect::<Vec<_>>();
+    let best = scored.iter().map(|(score, _)| *score).fold(1.0, f64::max);
+    for (score, window) in &mut scored {
+        if window.defines {
+            *score += best * DEFINITION_BONUS;
+        }
+        if window.named {
+            *score += best * NAMED_FILE_BONUS;
+        }
+        if window.test {
+            *score *= TEST_FILE_FACTOR;
+        }
+    }
+    scored.retain(|(score, _)| *score > 0.0);
     // The sort is stable, so equal scores keep path order.
     scored.sort_by(|left, right| right.0.total_cmp(&left.0));
     let mut chosen: Vec<&Window> = Vec::new();
@@ -390,88 +450,4 @@ fn is_cjk(c: char) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(text: &str) -> Vec<String> {
-        let mut words = Vec::new();
-        each_word(text, |word| words.push(word.to_string()));
-        words
-    }
-
-    #[test]
-    fn words_split_identifiers_and_pair_chinese_characters() {
-        assert_eq!(
-            words("parseHttpUrl load_config2 of 256"),
-            ["parse", "http", "url", "load", "config", "256"]
-        );
-        assert_eq!(words("读取配置"), ["读取", "取配", "配置"]);
-        assert_eq!(words("Чтение файла"), ["чтение", "файла"]);
-    }
-
-    #[test]
-    fn a_query_without_words_is_refused() {
-        assert!(search(Path::new("."), "?? is it").is_err());
-    }
-
-    /// Questions that do not name the symbol, asked of this crate itself.
-    #[test]
-    fn plain_questions_find_the_file_that_answers_them() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let questions = [
-            (
-                "How is the share of unresolved imports turned into a banded score?",
-                "hospital_score.rs",
-            ),
-            (
-                "How many training steps fit into a time budget?",
-                "perf_optimize/steps.rs",
-            ),
-            (
-                "Where are special characters escaped before text goes into the HTML report?",
-                "audit_report/render_html.rs",
-            ),
-            (
-                "What happens when publishing fails after the analysis has already finished?",
-                "authoritative_run/execution_kernel.rs",
-            ),
-            (
-                "How is a worktree digest computed without loading all file contents at once?",
-                "snapshot.rs",
-            ),
-            (
-                "How is the prioritized list of what to fix first rendered?",
-                "audit_report/render_html.rs",
-            ),
-        ];
-        let missed = questions
-            .iter()
-            .filter(|(question, file)| {
-                let answer = search(&source, question).unwrap();
-                !answer["matches"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|found| found["path"] == *file)
-            })
-            .collect::<Vec<_>>();
-        assert!(missed.len() <= 1, "{missed:#?}");
-    }
-
-    #[test]
-    fn a_named_symbol_leads_with_its_definition() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        for query in ["validate_committed_run", "who calls validate_committed_run"] {
-            let answer = search(&source, query).unwrap();
-            let first = &answer["matches"][0];
-            assert_eq!(first["path"], "run_commit.rs", "{query}");
-            assert!(
-                first["text"]
-                    .as_str()
-                    .unwrap()
-                    .contains("validate_committed_run(root"),
-                "{query}"
-            );
-        }
-    }
-}
+mod tests;

@@ -472,7 +472,7 @@ fn stable_wrapper_publishes_a_completed_run_then_keeps_a_failed_one_out_of_the_i
             serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
                 "name":"get_facts","arguments":{}}}),
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                "name":"get_code_context","arguments":{"query":"fn"}}}),
+                "name":"get_code_context","arguments":{"query":"??"}}}),
             serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
                 "name":"get_code_context","arguments":{"query":"fixture source function"}}}),
         ],
@@ -485,7 +485,7 @@ fn stable_wrapper_publishes_a_completed_run_then_keeps_a_failed_one_out_of_the_i
         "MCP did not fail closed: {}",
         divergent_mcp[0]
     );
-    assert_eq!(divergent_mcp[1]["result"]["isError"], true, "too short");
+    assert_eq!(divergent_mcp[1]["result"]["isError"], true, "no words");
     assert_eq!(divergent_mcp[2]["result"]["isError"], false);
 
     let unrelated = root.join("unrelated-lineage").join("fixture-repo");
