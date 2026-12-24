@@ -265,6 +265,9 @@ def install_package(args: argparse.Namespace) -> None:
         fail(f"unexpected bootstrap status: {completed.stdout}")
     Path(args.report).write_text(json.dumps(result, indent=2), encoding="utf-8")
     setup = result["setup"]
+    engine = [action for action in setup["actions"] if action["name"] == "codegraph"]
+    if not engine or engine[0]["status"] not in ("installed", "already_present"):
+        fail(f"setup did not install the CodeGraph engine: {engine}")
     print(f"bootstrap {result['status']} {result['tag']} -> {result['release_root']}")
     for hint in result.get("missing_tools", []):
         print(f"::warning::missing {hint['tool']}: {hint['install']}")

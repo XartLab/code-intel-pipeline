@@ -105,7 +105,9 @@ Skill to `~/.agents/skills/code-intel-pipeline` and links it into
 `codex` CLIs when present, keeping any existing `code-intel` entry (`--no-mcp`
 to skip); downloads the CodeGraph engine behind `get_code_context` from the npm
 registry (52–66 MB, about 300 MB unpacked), checked against a SHA-512 pinned in the
-binary (`--no-codegraph` to skip); then runs doctor (`--skip-doctor` to skip). Missing external tools
+binary (`--no-codegraph` to skip; later runs of `code-intel <repo>` then keep the index
+current, for at most five minutes each, unless `CODE_INTEL_CODEGRAPH_REFRESH=off`);
+then runs doctor (`--skip-doctor` to skip). Missing external tools
 (`rg`, `git`, `python`, `repowise`) are reported with an install command; setup
 never installs system tools itself. Re-running it is idempotent.
 

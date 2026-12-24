@@ -1,4 +1,4 @@
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
@@ -10,6 +10,7 @@ pub(super) const MARKER: &str = "code-intel-snapshot.json";
 /// Upstream's own local-only form: the cache hides itself too, so indexing a
 /// repository leaves its `git status` unchanged.
 const CACHE_IGNORE: &str = "*\n";
+const VISIBLE_CACHE_IGNORE: &str = "# CodeGraph data files — local to each machine, not for committing.\n# Ignore everything in .codegraph/ except this file itself, so transient\n# files (the database, daemon.pid, sockets, logs) never show up in git.\n*\n!.gitignore\n";
 
 pub(super) fn resolve_root(explicit: Option<&Path>, repo: &Path) -> Result<PathBuf, Failure> {
     let requested = crate::artifacts::resolve_artifact_root(explicit)
@@ -147,26 +148,51 @@ pub(super) fn initialize_cache(cache: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Rewrite the ignore file that `code-intel` and `codegraph init` used to
+/// create, which stayed visible in `git status`. A customized file, or one the
+/// repository tracks, is the user's and is left alone.
+pub(super) fn hide_cache(repo: &Path, cache: &Path) -> Result<(), Failure> {
+    let path = cache.join(".gitignore");
+    let Ok(current) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    if current.replace("\r\n", "\n") != VISIBLE_CACHE_IGNORE {
+        return Ok(());
+    }
+    // Only a definite "not tracked" allows the rewrite.
+    let untracked = crate::hardened_git::command(repo)
+        .args(["ls-files", "--error-unmatch", "--", ".codegraph/.gitignore"])
+        .output()
+        .is_ok_and(|output| output.status.code() == Some(1));
+    if untracked {
+        fs::write(&path, CACHE_IGNORE)
+            .map_err(|e| Failure::io(format!("write cache ignore control: {e}")))?;
+    }
+    Ok(())
+}
+
+/// Held through an operating-system lock, so a killed process cannot leave it
+/// behind. The file itself stays; only the lock on it means "in use".
 pub(super) struct CacheLock {
-    path: PathBuf,
+    _file: File,
 }
 impl CacheLock {
     pub fn acquire(cache: &Path) -> Result<Self, Failure> {
-        let path = cache.join("code-intel.lock");
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists { Failure::contract("another Pipeline CodeGraph operation holds code-intel.lock; a crashed operation requires owner removal of that cache lock") }
-            else { Failure::io(format!("acquire CodeGraph cache lock: {e}")) }
-        })?;
-        if let Err(e) = writeln!(file, "{}", std::process::id()) {
-            let _ = fs::remove_file(&path);
-            return Err(Failure::io(e.to_string()));
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(cache.join("code-intel.lock"))
+            .map_err(|e| Failure::io(format!("open CodeGraph cache lock: {e}")))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(TryLockError::WouldBlock) => Err(Failure::contract(
+                "another code-intel process is using this CodeGraph index; retry when it finishes",
+            )),
+            Err(TryLockError::Error(e)) => {
+                Err(Failure::io(format!("acquire CodeGraph cache lock: {e}")))
+            }
         }
-        Ok(Self { path })
-    }
-}
-impl Drop for CacheLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
     }
 }
 
@@ -366,7 +392,7 @@ pub(super) fn persist_payload(
 
 #[cfg(test)]
 mod tests {
-    use super::{database_state, DatabaseState};
+    use super::{database_state, CacheLock, DatabaseState};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -411,6 +437,16 @@ mod tests {
         {
             std::os::unix::fs::symlink(original, link)
         }
+    }
+
+    #[test]
+    fn a_lock_file_left_by_a_killed_process_does_not_block() {
+        let scratch = Scratch::new();
+        fs::write(scratch.path().join("code-intel.lock"), b"4242\n").unwrap();
+        let held = CacheLock::acquire(scratch.path()).ok().unwrap();
+        assert!(CacheLock::acquire(scratch.path()).is_err());
+        drop(held);
+        assert!(CacheLock::acquire(scratch.path()).is_ok());
     }
 
     #[test]

@@ -86,13 +86,24 @@ pub(crate) fn install() -> Result<Installed, String> {
         return Ok(Installed::Already(path));
     }
     let package = package().ok_or("CodeGraph publishes no engine for this platform")?;
+    let destination = directory();
+    let engines = destination
+        .parent()
+        .ok_or("engine directory has no parent")?;
+    // One installer at a time; the lock ends with its process.
+    let _lock = fs::create_dir_all(engines)
+        .and_then(|()| fs::File::create(engines.join(".lock")))
+        .and_then(|file| file.lock().map(|()| file))
+        .map_err(|error| format!("lock {}: {error}", engines.display()))?;
+    if let Some(path) = installed_launcher() {
+        return Ok(Installed::Already(path));
+    }
     // stderr, so `--json` output stays one document.
     eprintln!(
         "Downloading the CodeGraph {VERSION} engine ({} MB)...",
         package.size / 1_000_000
     );
     let archive = download(&package)?;
-    let destination = directory();
     install_archive(&archive, &package, &destination)?;
     Ok(Installed::Now(launcher(&destination)))
 }
@@ -128,7 +139,8 @@ fn install_archive(bytes: &[u8], package: &Package, destination: &Path) -> Resul
     let parent = destination
         .parent()
         .ok_or("engine directory has no parent")?;
-    let staging = parent.join(format!(".codegraph-staging-{}", std::process::id()));
+    // A fixed name, so the next install clears what a killed one left.
+    let staging = parent.join(".codegraph-staging");
     let _ = fs::remove_dir_all(&staging);
     let result = unpack(bytes, &staging).and_then(|()| {
         if !launcher(&staging).is_file() {

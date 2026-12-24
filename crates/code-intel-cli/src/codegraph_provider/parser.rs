@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
 
 use super::Failure;
 
@@ -12,6 +13,8 @@ pub(super) struct Request {
     pub limit: Option<u32>,
     pub depth: Option<u32>,
     pub cross_tier: bool,
+    /// Set by the caller, never by an argument.
+    pub until: Option<Instant>,
     pub artifact_root: Option<PathBuf>,
 }
 
@@ -28,6 +31,7 @@ impl Request {
             limit: None,
             depth: None,
             cross_tier: false,
+            until: None,
             artifact_root: None,
         };
         let mut seen = BTreeSet::new();

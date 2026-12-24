@@ -11,7 +11,7 @@ mod tool_path;
 use std::fs;
 use std::path::Path;
 use std::process::Output;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -20,30 +20,70 @@ use process::Engine;
 
 pub(crate) const INSTALL_COMMAND: &str = "code-intel provider codegraph install";
 
+/// Set to `off` to keep default runs from touching the index.
+const REFRESH_VARIABLE: &str = "CODE_INTEL_CODEGRAPH_REFRESH";
+/// Everything a default run may spend on the index, over all engine calls.
+const REFRESH_BUDGET: Duration = Duration::from_secs(300);
+
 /// Bring the repository's index up to date, building it when `sync` cannot.
 /// `Ok(false)` means there is no engine on this machine.
-pub(crate) fn refresh(repo: &Path) -> Result<bool, String> {
+pub(crate) fn refresh(
+    repo: &Path,
+    artifact_root: Option<&Path>,
+    quiet: bool,
+) -> Result<bool, String> {
+    if std::env::var_os(REFRESH_VARIABLE).is_some_and(|value| value == "off") {
+        return Ok(true);
+    }
+    let until = Instant::now() + REFRESH_BUDGET;
     let run_operation = |operation: &str| {
-        Request::parse(&[
+        let mut raw = vec![
             operation.into(),
             "--repo".into(),
             repo.to_string_lossy().into_owned(),
-        ])
-        .map(|request| run(&request))
-        .map_err(|error| error.message)
+        ];
+        if let Some(root) = artifact_root {
+            raw.extend([
+                "--artifact-root".into(),
+                root.to_string_lossy().into_owned(),
+            ]);
+        }
+        let mut request = Request::parse(&raw).map_err(|error| error.message)?;
+        request.until = Some(until);
+        Ok::<_, String>(run(&request))
     };
     let (code, status) = run_operation("status")?;
     if code == 69 {
         return Ok(false);
     }
-    if code == 0 && status["cache"]["usable"] == true {
+    if code != 0 {
+        return Err(first_diagnostic(&status));
+    }
+    if status["cache"]["usable"] == true {
         return Ok(true);
     }
-    if code == 0 && status["cache"]["binding"] == "stale" && run_operation("sync")?.0 == 0 {
+    // A database without a binding is an index that did not finish, or one the
+    // user built. Retrying it on every run could cost the whole budget each time.
+    if status["cache"]["binding"] == "unbound" {
+        return Err(format!(
+            "the existing index is incomplete or was not built by code-intel; run: {}",
+            command("index", repo)
+        ));
+    }
+    if !quiet {
+        eprintln!("Updating the code index for get_code_context...");
+    }
+    if status["cache"]["binding"] == "stale" && run_operation("sync")?.0 == 0 {
         return Ok(true);
     }
     match run_operation("index")? {
         (0, _) => Ok(true),
+        // The engine failed or ran out of time; an explicit run has no budget.
+        (70, result) => Err(format!(
+            "{}; run: {}",
+            first_diagnostic(&result),
+            command("index", repo)
+        )),
         (_, result) => Err(first_diagnostic(&result)),
     }
 }
@@ -55,23 +95,16 @@ fn first_diagnostic(result: &Value) -> String {
         .to_string()
 }
 
-/// What an agent should run before asking again.
-fn next_command(code: i32, binding: &Value, message: &str, repo: &str) -> Option<String> {
-    if code == 69 {
-        return Some(format!(
-            "{INSTALL_COMMAND} && code-intel provider codegraph index --repo \"{repo}\""
-        ));
+/// One command, so it runs unchanged in every shell.
+fn command(operation: &str, repo: &Path) -> String {
+    if operation == "install" {
+        return INSTALL_COMMAND.into();
     }
-    let operation = match binding.as_str()? {
-        "stale" => "sync",
-        // `missing` is also the default before the cache was looked at.
-        "missing" if !message.contains("cache") => return None,
-        "missing" | "unbound" | "invalid" => "index",
-        _ => return None,
-    };
-    Some(format!(
-        "code-intel provider codegraph {operation} --repo \"{repo}\""
-    ))
+    let repo = repo.to_string_lossy();
+    format!(
+        "code-intel provider codegraph {operation} --repo \"{}\"",
+        repo.trim_start_matches(r"\\?\")
+    )
 }
 
 pub(crate) fn run_raw(raw: &[String]) -> i32 {
@@ -112,19 +145,17 @@ pub(crate) fn explore(repo: &Path, query: &str, artifact_root: &Path) -> Result<
         artifact_root.to_string_lossy().into_owned(),
     ])
     .map_err(|error| error.message)?;
-    let (code, result) = run(&request);
-    if code == 0 {
-        Ok(result)
-    } else {
-        let repo = repo.to_string_lossy();
-        let repo = repo.trim_start_matches(r"\\?\");
-        let message = first_diagnostic(&result);
-        Err(
-            match next_command(code, &result["cache"]["binding"], &message, repo) {
-                Some(command) => format!("{message}; run: {command}"),
-                None => message,
-            },
-        )
+    let mut result = envelope(&request.operation);
+    match execute(&request, &mut result) {
+        Ok(()) => {
+            result["status"] = json!("ok");
+            result["exitCode"] = json!(0);
+            Ok(result)
+        }
+        Err(error) => Err(match error.fix {
+            Some(operation) => format!("{}; run: {}", error.message, command(operation, repo)),
+            None => error.message,
+        }),
     }
 }
 
@@ -180,11 +211,14 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
     let root = storage::resolve_root(request.artifact_root.as_deref(), &repo)?;
     result["artifactRoot"] = json!(root);
     // Missing providers have unavailable semantics before cache admission.
-    let engine = Engine::discover(&repo)?;
+    let engine = Engine::discover(&repo, request.until)?;
     result["provider"] = engine.identity.clone();
     let cache = storage::cache_path(&repo)?;
     if request.operation == "index" {
         storage::initialize_cache(&cache)?;
+    }
+    if request.writes_index() {
+        storage::hide_cache(&repo, &cache)?;
     }
     let document = crate::snapshot::build_for_dag(&repo, "explicit_overlay", &[".".into()])
         .map_err(Failure::contract)?;
@@ -220,9 +254,10 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
             lease.verify_after(&repo).map_err(Failure::contract)?;
             return Ok(());
         }
-        return Err(Failure::contract(
-            "no local CodeGraph cache; explicit index is required",
-        ));
+        return Err(
+            Failure::contract("no local CodeGraph cache; explicit index is required")
+                .fixed_by("index"),
+        );
     }
     let _lock = storage::CacheLock::acquire(&cache)?;
     // index may repair malformed/unbound caches; every other operation must
@@ -239,7 +274,7 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
             }
             Err(error) => {
                 result["cache"]["binding"] = json!("invalid");
-                return Err(error);
+                return Err(error.fixed_by("index"));
             }
         }
     };
@@ -269,7 +304,13 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
         return Err(Failure::contract("sync requires an existing bound index with unchanged provider/database identity; explicit index is required for unbound or externally modified caches"));
     }
     if !request.writes_index() && request.operation != "status" && !current {
-        return Err(Failure::contract("CodeGraph cache is unbound, stale or missing; run explicit sync for source changes or index to bind/rebuild"));
+        return Err(Failure::contract("CodeGraph cache is unbound, stale or missing; run explicit sync for source changes or index to bind/rebuild").fixed_by(
+            if compatible && database_matches {
+                "sync"
+            } else {
+                "index"
+            },
+        ));
     }
     if request.operation == "status" && database.is_none() {
         result["diagnostics"] =
@@ -406,6 +447,7 @@ fn raw_output(output: &Output, format: &str) -> Result<Value, Failure> {
     let (stdout, stderr) = decoded.map_err(|error| Failure {
         code: 65, message: format!("provider output is not UTF-8: {error}"),
         raw: Some(json!({"stdout":String::from_utf8_lossy(&output.stdout),"stderr":String::from_utf8_lossy(&output.stderr),"stdoutBytes":output.stdout,"stderrBytes":output.stderr,"format":"bytes","exitCode":output.status.code()})),
+        fix: None,
     })?;
     Ok(json!({"stdout":stdout,"stderr":stderr,"format":format,"exitCode":output.status.code()}))
 }
@@ -414,6 +456,8 @@ pub(super) struct Failure {
     code: i32,
     message: String,
     raw: Option<Value>,
+    /// The operation that resolves this refusal, when one is known to.
+    fix: Option<&'static str>,
 }
 impl Failure {
     fn new(code: i32, message: impl Into<String>) -> Self {
@@ -421,7 +465,12 @@ impl Failure {
             code,
             message: message.into(),
             raw: None,
+            fix: None,
         }
+    }
+    fn fixed_by(mut self, operation: &'static str) -> Self {
+        self.fix = Some(operation);
+        self
     }
     fn usage(message: impl Into<String>) -> Self {
         Self::new(64, message)
@@ -440,26 +489,22 @@ impl Failure {
             code: 70,
             message: message.into(),
             raw: Some(raw_output(output, "text").unwrap_or_else(|error| error.raw.unwrap())),
+            fix: None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::next_command;
-    use serde_json::json;
+    use super::{command, INSTALL_COMMAND};
+    use std::path::Path;
 
     #[test]
-    fn a_refused_query_names_the_command_that_fixes_it() {
-        let next = |code, binding: &str| {
-            next_command(code, &json!(binding), "no local CodeGraph cache", "/repo")
-        };
-        assert!(next(69, "missing").unwrap().contains("codegraph install"));
-        assert!(next(65, "missing").unwrap().contains("codegraph index"));
-        assert!(next(65, "unbound").unwrap().contains("codegraph index"));
-        assert!(next(65, "stale").unwrap().contains("codegraph sync"));
-        assert!(next(70, "current").is_none());
-        let unrelated = "artifact root must be outside the source repository";
-        assert!(next_command(65, &json!("missing"), unrelated, "/repo").is_none());
+    fn suggested_commands_are_single_and_quote_the_repository() {
+        assert_eq!(command("install", Path::new("/repo")), INSTALL_COMMAND);
+        assert_eq!(
+            command("sync", Path::new(r"\\?\D:\my repo")),
+            r#"code-intel provider codegraph sync --repo "D:\my repo""#
+        );
     }
 }

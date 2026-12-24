@@ -610,7 +610,12 @@ fn render_primary_summary(output: &Value) -> String {
 /// (DR-0017), so nothing here changes the run's result or exit code, and the
 /// notes go to stderr; a successful `--json` run keeps stderr empty.
 fn refresh_code_context(arguments: &PrimaryArgs) -> String {
-    match crate::codegraph_provider::refresh(&arguments.repo) {
+    let refreshed = crate::codegraph_provider::refresh(
+        &arguments.repo,
+        arguments.artifact_root.as_deref(),
+        arguments.json,
+    );
+    match refreshed {
         _ if arguments.json => String::new(),
         Ok(true) => String::new(),
         Ok(false) => format!(

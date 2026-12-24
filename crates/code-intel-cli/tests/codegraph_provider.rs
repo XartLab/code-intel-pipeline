@@ -1,6 +1,7 @@
 mod common;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -767,14 +768,26 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let mut run = common::cli_in(&project.root);
-    run.arg(&project.repo)
-        .args(["--mode", "lite", "--artifact-root"])
-        .arg(&project.artifacts);
-    isolate(&mut run);
-    let output = run.output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!stderr.contains("get_code_context"), "{stderr}");
+    // What earlier versions wrote; it used to stay visible in `git status`.
+    fs::create_dir_all(project.repo.join(".codegraph")).unwrap();
+    fs::write(
+        project.repo.join(".codegraph/.gitignore"),
+        "# CodeGraph data files — local to each machine, not for committing.\n# Ignore everything in .codegraph/ except this file itself, so transient\n# files (the database, daemon.pid, sockets, logs) never show up in git.\n*\n!.gitignore\n",
+    )
+    .unwrap();
+    let default_run = |refresh: &str| {
+        let mut run = common::cli_in(&project.root);
+        run.arg(&project.repo)
+            .args(["--mode", "lite", "--artifact-root"])
+            .arg(&project.artifacts)
+            .env("CODE_INTEL_CODEGRAPH_REFRESH", refresh);
+        isolate(&mut run);
+        let output = run.output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!stderr.contains("Note: get_code_context"), "{stderr}");
+        output.status.code()
+    };
+    let exit = default_run("");
 
     let mut explore = project.command("explore");
     explore.args(["--query", "graph_leaf"]);
@@ -795,4 +808,36 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+
+    // A stale index is refused with the one command that updates it.
+    fs::write(
+        project.repo.join("leaf.ts"),
+        "export function graph_leaf(): number { return 23; }\n",
+    )
+    .unwrap();
+    assert_eq!(default_run("off"), exit);
+    let ask = || {
+        let mut serve = common::cli_in(&project.root);
+        serve
+            .args(["serve", "--mcp", "--repo-path"])
+            .arg(&project.repo)
+            .arg("--artifact-root")
+            .arg(&project.artifacts)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped());
+        isolate(&mut serve);
+        let mut child = serve.spawn().unwrap();
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"get_code_context","arguments":{"query":"graph_leaf"}}});
+        writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let refused = ask();
+    assert!(
+        refused.contains("run: code-intel provider codegraph sync --repo"),
+        "{refused}"
+    );
+    assert_eq!(default_run(""), exit);
+    let answered = ask();
+    assert!(answered.contains("return 23"), "{answered}");
 }
