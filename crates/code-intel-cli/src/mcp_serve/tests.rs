@@ -467,7 +467,9 @@ fn serve_defaults_the_repository_name_to_the_published_directory_name() {
         "--artifact-root".to_string(),
         fixture.0.join("artifacts").display().to_string(),
     ];
-    let context = super::parse(&argv).expect("serve parses");
+    let context = super::parse(&argv)
+        .and_then(super::ServeArguments::resolve)
+        .expect("serve parses");
     assert_eq!(
         context.repo,
         fixture
@@ -492,7 +494,9 @@ fn serve_refuses_repository_keys_that_escape_the_artifact_root() {
             "--repo".to_string(),
             key.to_string(),
         ];
-        let error = super::parse(&argv).expect_err("repository key must stay under artifact root");
+        let error = super::parse(&argv)
+            .and_then(super::ServeArguments::resolve)
+            .expect_err("repository key must stay under artifact root");
         assert!(
             error.message().contains("one non-empty path component"),
             "{key:?}: {}",

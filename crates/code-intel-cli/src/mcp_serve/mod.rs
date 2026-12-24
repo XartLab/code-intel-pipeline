@@ -151,6 +151,7 @@ pub(crate) fn run_raw(raw: &[String]) -> i32 {
     }
 }
 
+#[derive(Debug)]
 struct ServeArguments {
     repo_path: Option<PathBuf>,
     repo: Option<String>,
