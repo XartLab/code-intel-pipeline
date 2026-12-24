@@ -70,11 +70,14 @@ fn call(context: &ServeContext, tool: &str, arguments: Value) -> Value {
     .expect("tools/call is a request, not a notification")
 }
 
-fn tool_payload(response: &Value) -> Value {
-    let text = response["result"]["content"][0]["text"]
+fn tool_text(response: &Value) -> &str {
+    response["result"]["content"][0]["text"]
         .as_str()
-        .expect("tool result carries one text block");
-    serde_json::from_str(text).expect("tool payload is JSON")
+        .expect("tool result carries one text block")
+}
+
+fn tool_payload(response: &Value) -> Value {
+    serde_json::from_str(tool_text(response)).expect("tool payload is JSON")
 }
 
 #[test]
@@ -304,10 +307,12 @@ fn code_context_answers_in_a_directory_that_was_never_prepared() {
     for query in ["round_invoice_total", "how are invoices rounded"] {
         let response = call(&context, "get_code_context", json!({"query": query}));
         assert_eq!(response["result"]["isError"], false, "{response}");
-        let found = &tool_payload(&response)["matches"][0];
-        assert_eq!(found["path"], "billing.py");
-        assert_eq!(found["startLine"], 1);
-        assert!(found["text"].as_str().unwrap().contains("math.ceil"));
+        let found = tool_text(&response);
+        assert!(
+            found.starts_with("billing.py:1-5\nimport math\n"),
+            "{found}"
+        );
+        assert!(found.contains("\n    return math.ceil(amount)"), "{found}");
     }
 }
 
@@ -342,7 +347,7 @@ fn the_handshake_does_not_wait_for_committed_evidence() {
     for startup in [Startup::Pending(root), Startup::Failed(root, &error)] {
         let found = super::handle_line(startup, &request(4, "tools/call", ask.clone()))
             .expect("tools/call response");
-        assert_eq!(tool_payload(&found)["matches"][0]["path"], "ledger.py");
+        assert!(tool_text(&found).starts_with("ledger.py:1-2\n"));
     }
     assert!(!super::needs_evidence(&request(5, "tools/call", ask)));
     assert!(super::needs_evidence(

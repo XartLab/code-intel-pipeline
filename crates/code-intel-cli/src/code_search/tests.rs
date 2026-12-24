@@ -21,8 +21,8 @@ fn a_query_without_words_is_refused() {
     assert!(search(Path::new("."), "?? -- !").is_err());
 }
 
-/// The first path found among `files` for `query`.
-fn leader(name: &str, files: &[(&str, &str)], query: &str) -> String {
+/// What a checkout holding just `files` answers.
+fn answer(name: &str, files: &[(&str, &str)], query: &str) -> String {
     let root = std::env::temp_dir().join(format!("code-search-{}-{name}", std::process::id()));
     for (path, content) in files {
         let path = root.join(path);
@@ -31,7 +31,77 @@ fn leader(name: &str, files: &[(&str, &str)], query: &str) -> String {
     }
     let answer = search(&root, query).unwrap();
     fs::remove_dir_all(&root).unwrap();
-    answer["matches"][0]["path"].as_str().unwrap().to_string()
+    answer
+}
+
+/// The first path in that answer.
+fn leader(name: &str, files: &[(&str, &str)], query: &str) -> String {
+    let answer = answer(name, files, query);
+    answer.split(':').next().unwrap().to_string()
+}
+
+#[test]
+fn passages_shrink_with_rank_and_the_rest_are_only_named() {
+    let filler = "value = 1\n".repeat(30);
+    let files = (0..20)
+        .map(|index| {
+            let hits = "# ledger rounding\n".repeat(20 - index);
+            (format!("m{index:02}.py"), format!("{filler}{hits}{filler}"))
+        })
+        .collect::<Vec<_>>();
+    let files = files
+        .iter()
+        .map(|(path, content)| (path.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    let answer = answer("shrink", &files, "ledger rounding");
+    let (passages, names) = answer.split_once("\n\nMore files, best first:\n").unwrap();
+    let sizes = passages
+        .split("\n\n")
+        .map(|passage| passage.lines().count() - 1)
+        .collect::<Vec<_>>();
+    assert_eq!(sizes, [60, 40, 20, 20, 20, 20, 20, 20, 20, 20]);
+    assert!(passages
+        .split("\n\n")
+        .all(|passage| passage.contains("ledger rounding")));
+    assert_eq!(names.lines().count(), 5);
+    assert!(!names.contains("ledger"));
+}
+
+#[test]
+fn a_long_named_file_leaves_room_for_the_others() {
+    let long = "timeout = 1\n".repeat(1000);
+    let files = [
+        ("src/config.py", long.as_str()),
+        ("src/pool.py", "def release():\n    timeout = 2\n"),
+    ];
+    let answer = answer("room", &files, "timeout not released, see src/config.py");
+    let passages = |path: &str| {
+        answer
+            .lines()
+            .filter(|line| line.starts_with(path) && line.contains('-'))
+            .count()
+    };
+    assert_eq!(passages("src/config.py:"), 5, "{answer}");
+    assert_eq!(passages("src/pool.py:"), 1, "{answer}");
+}
+
+#[test]
+fn a_shortened_passage_keeps_the_matching_lines_and_their_numbers() {
+    assert_eq!(densest(&[0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0], 3), 2);
+    assert_eq!(densest(&[1.0, 0.0, 0.0, 0.0, 3.0], 2), 3);
+    // Two equal matches too far apart for one cut: the first, not the gap.
+    assert_eq!(densest(&[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 2), 0);
+    assert_eq!(densest(&[0.0, 0.0], 2), 0);
+    assert_eq!(densest(&[], 0), 0);
+}
+
+#[test]
+fn a_search_without_a_match_says_how_much_it_covered() {
+    let answer = answer("none", &[("a.py", "x = 1\n")], "ledger");
+    assert_eq!(
+        answer,
+        "No match in 1 source files (0 skipped: not text, or over 1 MB)."
+    );
 }
 
 #[test]
@@ -110,11 +180,9 @@ fn plain_questions_find_the_file_that_answers_them() {
         .iter()
         .filter(|(question, file)| {
             let answer = search(&source, question).unwrap();
-            !answer["matches"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|found| found["path"] == *file)
+            !answer
+                .lines()
+                .any(|line| line.starts_with(&format!("{file}:")))
         })
         .collect::<Vec<_>>();
     assert!(missed.len() <= 1, "{missed:#?}");
@@ -125,14 +193,8 @@ fn a_named_symbol_leads_with_its_definition() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for query in ["validate_committed_run", "who calls validate_committed_run"] {
         let answer = search(&source, query).unwrap();
-        let first = &answer["matches"][0];
-        assert_eq!(first["path"], "run_commit.rs", "{query}");
-        assert!(
-            first["text"]
-                .as_str()
-                .unwrap()
-                .contains("validate_committed_run(root"),
-            "{query}"
-        );
+        let first = answer.split("\n\nrun_commit.rs:").next().unwrap();
+        assert!(first.starts_with("run_commit.rs:"), "{query}");
+        assert!(first.contains("validate_committed_run(root"), "{query}");
     }
 }

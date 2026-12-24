@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`get_code_context` 每次返回的 token 少一半**（[#583](https://github.com/XartLab/code-intel-pipeline/issues/583)）：同样 131 个真实 issue，平均从约 9,900 降到 4,600。第一段给 60 行，第二段 40 行，之后每段 20 行，再多列 5 个文件名；返回改成纯文本，不再是 JSON。
 - **`get_code_context` 更常把正确文件排第一**（[#582](https://github.com/XartLab/code-intel-pipeline/issues/582)）：131 个真实修过的 issue 里，第一个文件就对的从 59 个升到 83 个。查询里点名的文件优先，测试文件靠后；`io`、`DB`、`db_id` 这类短名字也能搜。
 - **推荐测试改为按关联程度排序**（[#580](https://github.com/XartLab/code-intel-pipeline/issues/580)）：`get_change_impact` 和 `edit impact` 最多推荐 10 个测试文件，依据是 git 历史里常一起改、有导入关系、名字对应或在测试里提到，并在 `testSelection.evidence` 里写明每个的依据；没有依据时不推荐，也不再列出整个目录。
 

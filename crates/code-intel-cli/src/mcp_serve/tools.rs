@@ -151,8 +151,10 @@ fn code_context() -> Value {
         "name": "get_code_context",
         "title": "Find the code that answers a question",
         "description": "Search this server's live checkout and return the source passages that \
-    best match a question, a phrase or a symbol name, with path and line range. Needs no index \
-    and reads the files as they are now, including uncommitted edits. Set engine to codegraph \
+    best match a question, a phrase or a symbol name, best first, each under its path and line \
+    range. Lower-ranked passages are shorter, and further files are only named; read those files \
+    when you need them. Needs no index and reads the files as they are now, including uncommitted \
+    edits. Set engine to codegraph \
     for callers, callees and call paths; that needs the optional engine (code-intel provider \
     codegraph install) and a current index (code-intel provider codegraph index --repo \
     <checkout>, then sync after edits), and says which command to run when either is missing. \
