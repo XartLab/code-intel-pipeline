@@ -21,6 +21,29 @@ use crate::doctor_bootstrap::{self, paths};
 
 const SCHEMA: &str = "code-intel-setup.v1";
 
+/// Written beside the installed binary; names the release it came from.
+const RELEASE_ROOT_FILE: &str = "release-root";
+
+/// Default `CODE_INTEL_HOME` to the release `setup` recorded.
+///
+/// A shell or agent that was already running, or a `--no-modify-path` install,
+/// never sees the persisted variable, and the installed binary has no release
+/// above it to discover (DR-0003 falls through to `CODE_INTEL_HOME`). An
+/// explicit value always wins.
+pub(crate) fn adopt_installed_release() {
+    if std::env::var_os("CODE_INTEL_HOME").is_some_and(|value| !value.is_empty()) {
+        return;
+    }
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|exe| fs::read_to_string(exe.with_file_name(RELEASE_ROOT_FILE)).ok())
+        .map(|text| PathBuf::from(text.trim()))
+        .filter(|root| root.is_dir());
+    if let Some(root) = root {
+        std::env::set_var("CODE_INTEL_HOME", root);
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Action {
     name: String,
@@ -198,6 +221,9 @@ fn setup(options: &Options, platform: &str, release_root: &Path) -> Value {
         .unwrap_or_default();
 
     let mut actions = vec![install_binary(platform, release_root, &bin)];
+    if !actions[0].is_failed() {
+        actions.push(record_release_root(&bin, release_root));
+    }
     let persisted = env::persist(&home, &bin, release_root, options.modify_path);
     actions.extend(persisted.actions);
     if options.skills {
@@ -287,6 +313,22 @@ fn install_binary(platform: &str, release_root: &Path, bin: &Path) -> Action {
         Err(error) => Action::failed(
             "binary",
             &format!("install {}: {error}", destination.display()),
+            None,
+        ),
+    }
+}
+
+fn record_release_root(bin: &Path, release_root: &Path) -> Action {
+    let file = bin.join(RELEASE_ROOT_FILE);
+    let root = release_root.display().to_string();
+    if fs::read_to_string(&file).is_ok_and(|current| current == root) {
+        return Action::already_present("release-root", &root);
+    }
+    match fs::write(&file, &root) {
+        Ok(()) => Action::installed("release-root", &root),
+        Err(error) => Action::failed(
+            "release-root",
+            &format!("write {}: {error}", file.display()),
             None,
         ),
     }

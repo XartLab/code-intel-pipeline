@@ -18,6 +18,10 @@ code-intel .
   Run evidence: <data-root>/artifacts/<repo>/<run-id>/run-complete.json
 ```
 
+A repository without a structural baseline reports `[UNKNOWN]` (exit 20) the
+first time and prints the command that accepts its current structure; run it
+once and rerun. `--mode lite` skips the structural gate.
+
 ## What one run produces
 
 - **Agent code map** — every file ranked by entrypoint / symbol / import

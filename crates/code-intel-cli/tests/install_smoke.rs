@@ -245,3 +245,108 @@ fn packaged_sentrux_gate_honors_ignore_test_dependencies() {
         saved
     );
 }
+
+/// The copy `setup` installs, not the extracted release: it has no release
+/// above it, and an agent that was already running never sees the persisted
+/// `CODE_INTEL_HOME`. A first run must still work, and must say what to do
+/// about the missing structural baseline.
+#[test]
+#[ignore = "DR-0001 topology gate; CI sets CODE_INTEL_SMOKE_* after packaged install"]
+fn installed_copy_completes_a_first_run_without_code_intel_home() {
+    let exe = if cfg!(windows) {
+        "code-intel.exe"
+    } else {
+        "code-intel"
+    };
+    let release_bin = PathBuf::from(
+        env::var("CODE_INTEL_SMOKE_BIN")
+            .expect("CODE_INTEL_SMOKE_BIN must point at the installed release bin directory"),
+    );
+    let scratch_dir = common::TempDir::new("install-smoke-mvp");
+    let home = scratch_dir.path().join("home");
+    let repo = scratch_dir.path().join("repo");
+    fs::create_dir_all(&home).expect("create home");
+    fs::create_dir_all(repo.join("src")).expect("create repo");
+    fs::write(
+        repo.join("src/app.js"),
+        "const { load } = require('./load');\n\nfunction run() {\n  return load();\n}\n\nmodule.exports = { run };\n",
+    )
+    .expect("app.js");
+    fs::write(
+        repo.join("src/load.js"),
+        "function load() {\n  return 1;\n}\n\nmodule.exports = { load };\n",
+    )
+    .expect("load.js");
+    let run = |binary: &Path, args: &[&str]| {
+        let output = Command::new(binary)
+            .args(args)
+            .current_dir(&repo)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("LOCALAPPDATA", home.join("AppData/Local"))
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("CODE_INTEL_HOME")
+            .env_remove("CODE_INTEL_INTEGRATIONS_MANIFEST")
+            .output()
+            .unwrap_or_else(|error| panic!("launch {}: {error}", binary.display()));
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let commit = || {
+        for args in [
+            vec!["init", "-q"],
+            vec!["add", "."],
+            vec![
+                "-c",
+                "user.name=smoke",
+                "-c",
+                "user.email=smoke@example.invalid",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+        ] {
+            let status = Command::new("git")
+                .args(&args)
+                .current_dir(&repo)
+                .status()
+                .expect("run git");
+            assert!(status.success(), "git {args:?} failed");
+        }
+    };
+    commit();
+
+    let (code, stdout, stderr) = run(
+        &release_bin.join(exe),
+        &[
+            "setup",
+            "--no-modify-path",
+            "--no-skills",
+            "--no-mcp",
+            "--skip-doctor",
+            "--json",
+        ],
+    );
+    assert_eq!(code, Some(0), "setup:\n{stdout}\n{stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("setup JSON");
+    let installed = PathBuf::from(report["paths"]["bin"].as_str().unwrap()).join(exe);
+
+    let (code, stdout, stderr) = run(&installed, &["."]);
+    assert_eq!(code, Some(20), "first run:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("[UNKNOWN]"), "{stdout}");
+    assert!(stdout.contains("--operation save_baseline"), "{stdout}");
+
+    let (code, stdout, stderr) = run(
+        &installed,
+        &["sentrux", "--operation", "save_baseline", "--repo", "."],
+    );
+    assert_eq!(code, Some(0), "save_baseline:\n{stdout}\n{stderr}");
+    commit();
+    let (code, stdout, stderr) = run(&installed, &["."]);
+    assert_eq!(code, Some(0), "second run:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("[PASS]"), "{stdout}");
+}

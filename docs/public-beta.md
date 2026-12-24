@@ -152,6 +152,12 @@ tools are reported with an install command; setup never installs system
 tools. Re-running it is idempotent. After `setup` and a new terminal,
 `code-intel <repo>` works from any directory.
 
+The first default run in a repository without a structural baseline reports
+`[UNKNOWN]` (exit 20) and prints the command to accept the current structure:
+`code-intel sentrux --operation save_baseline --repo <repo>`. It writes
+`.sentrux/baseline.json` into the repository. Rerun afterwards, or use
+`--mode lite` to skip the structural gate.
+
 Use `--mode normal` or `--mode full` only when `lite` is not enough. Optional
 providers remain in the orchestration plan and are used when available.
 

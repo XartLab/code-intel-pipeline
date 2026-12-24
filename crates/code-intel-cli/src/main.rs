@@ -97,6 +97,7 @@ mod phase4_authority_contract_tests;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() {
+    setup::adopt_installed_release();
     let raw: Vec<String> = env::args().skip(1).collect();
 
     if raw.first().is_some_and(|arg| arg == "repowise-proxy") {
