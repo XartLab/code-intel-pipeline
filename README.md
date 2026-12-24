@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="#30-秒开始">Quick start</a> ·
-  <a href="https://2233admin.github.io/code-intel-pipeline/demo/">Live demo</a> ·
+  <a href="https://xartlab.github.io/code-intel-pipeline/demo/">Live demo</a> ·
   <a href="#这是什么">What is this</a> ·
   <a href="#适合谁">Who it's for</a> ·
   <a href="docs/public-beta.md">Public beta guide</a>
@@ -188,6 +188,7 @@ python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.7 --chann
 - 把二进制复制到数据目录的 `bin`：Windows `$env:LOCALAPPDATA\code-intel\bin`，macOS `~/Library/Application Support/code-intel/bin`，Linux `${XDG_DATA_HOME:-~/.local/share}/code-intel/bin`。
 - 持久化 `PATH` 和 `CODE_INTEL_HOME`：Windows 写用户环境变量（新开终端生效）；macOS / Linux 写 `~/.config/code-intel/env.sh`，并在 `~/.profile`（以及存在的 `~/.bashrc` / `~/.bash_profile`，装了 zsh 时还有 `.zshenv`）里加一行 `. "…/env.sh"`。`--no-modify-path` 跳过这些修改。
 - 把 Skill 安装到 `~/.agents/skills/code-intel-pipeline`，并链接进 `~/.claude/skills` 和 `~/.codex/skills`（不允许链接时改为复制；已存在且不匹配的目录会被改名为 `<name>.replaced-<hex>`，从不删除）。`--no-skills` 跳过。
+- 通过 `claude`、`codex` 自己的 CLI 把 `code-intel serve --mcp` 登记为用户级 MCP server；已有的 `code-intel` 条目保留不动，某个 CLI 不在 `PATH` 上时给出手动命令。`--no-mcp` 跳过。
 - 最后运行 doctor（`--skip-doctor` 跳过）。缺失的外部工具（`rg`、`git`、`python`、`repowise`）会连同安装命令一起报告，`setup` 自己从不安装系统工具。
 
 重复运行是幂等的。其余参数：`--release-root`、`--repo-path`、`--platform`、`--json`。Artifact 默认写到 `<数据目录>/artifacts`（各平台相同）。
