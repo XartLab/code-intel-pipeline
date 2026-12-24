@@ -49,9 +49,9 @@ The stable release v0.7.1 has no install step. Full guide:
 
 **Stable v0.7.1: download, verify, run in place.** Download
 `code-intel-pipeline-v0.7.1-<platform>.zip` and its `.sha256` from
-[GitHub Releases](https://github.com/2233admin/code-intel-pipeline/releases),
-verify both (`gh attestation verify <zip> --repo 2233admin/code-intel-pipeline`;
-see [docs/release-provenance-runbook.md](docs/release-provenance-runbook.md)),
+[GitHub Releases](https://github.com/XartLab/code-intel-pipeline/releases),
+check the SHA-256 (v0.7.1 has no build provenance attestation; releases from
+v0.7.2-beta.7 on do, see [docs/public-beta.md](docs/public-beta.md)),
 extract, then run the binary directly (`code-intel.exe` on Windows) and read the
 output back:
 
@@ -72,15 +72,15 @@ on Linux or macOS.
 
 **Current source / prerelease only (not in v0.7.1): `code-intel setup` and the
 Skill bootstrap.** They need `v0.7.2-beta.7` or newer: pass
-`--version v0.7.2-beta.8 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only when the user
+`--version v0.7.2-beta.8.1 --channel prerelease` (the bootstrap checks `--channel` even with `--version`, so pass both) or just `--channel prerelease`, and only when the user
 explicitly asks for it (#405). On the default stable channel only the real install is rejected, with
 "This release predates `code-intel setup`"; `--dry-run` still succeeds. `code-intel status <repo>` and
 `code-intel query <repo>` are likewise absent from v0.7.1. Review the plan
 first, then run it, from `skills/code-intel-pipeline/`:
 
 ```bash
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --dry-run --json
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --dry-run --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --json
 ```
 
 The script downloads the GitHub Release ZIP for your platform, verifies its
@@ -103,18 +103,14 @@ Skill to `~/.agents/skills/code-intel-pipeline` and links it into
 `~/.claude/skills` and `~/.codex/skills` (`--no-skills` to skip); registers
 `code-intel serve --mcp` as a user-level MCP server through the `claude` and
 `codex` CLIs when present, keeping any existing `code-intel` entry (`--no-mcp`
-to skip); downloads the CodeGraph engine behind `get_code_context` from the npm
-registry (52–66 MB, about 300 MB unpacked), checked against a SHA-512 pinned in the
-binary (`--no-codegraph` to skip; later runs of `code-intel <repo>` then keep the index
-current, for at most five minutes each, unless `CODE_INTEL_CODEGRAPH_REFRESH=off`);
-then runs doctor (`--skip-doctor` to skip). Missing external tools
+to skip); then runs doctor (`--skip-doctor` to skip). Missing external tools
 (`rg`, `git`, `python`, `repowise`) are reported with an install command; setup
 never installs system tools itself. Re-running it is idempotent.
 
 **Build from source** (needs a Rust toolchain; current source, includes `setup`):
 
 ```bash
-git clone https://github.com/2233admin/code-intel-pipeline.git
+git clone https://github.com/XartLab/code-intel-pipeline.git
 cd code-intel-pipeline
 cargo build --release -p code-intel
 mkdir -p bin && cp target/release/code-intel bin/    # Windows: code-intel.exe
@@ -142,7 +138,7 @@ Since v0.7.0 all three platforms ship prebuilt release ZIPs. Enhancement provide
 optional: when absent the run records them as skipped instead of faking
 success.
 
-The optional [CodeGraph adapter](docs/research/codegraph-adoption.md) adds snapshot-bound semantic queries, call relationships and advisory test candidates through `code-intel provider codegraph` and the MCP `get_code_context` tool. Explicit indexing/synchronization is required; partial graph results never authorize gates, and the native CodeNexus baseline remains independent.
+The MCP tool `get_code_context` finds the code that answers a question by searching the live checkout; it needs no engine and no index. The optional [CodeGraph adapter](docs/research/codegraph-adoption.md) adds call relationships and advisory test candidates through `code-intel provider codegraph` and `get_code_context` with `engine: "codegraph"`. Install it with `code-intel setup --with-codegraph` (52–66 MB download, about 300 MB unpacked); later runs of `code-intel <repo>` then keep its index current, for at most five minutes each, unless `CODE_INTEL_CODEGRAPH_REFRESH=off`; partial graph results never authorize gates, and the native CodeNexus baseline remains independent.
 
 ## More
 

@@ -246,6 +246,12 @@ def install_package(args: argparse.Namespace) -> None:
     missing = [path for path in required if f"{RELEASE_DIR}/{path}" not in names]
     if missing:
         fail(f"release package is missing required files: {missing}")
+    # A local ZIP skips attestation, so nothing else here would notice that the
+    # bootstrap asks for another repository's signature (#575).
+    script = (ROOT / "skills/code-intel-pipeline/scripts/bootstrap.py").read_text(encoding="utf-8")
+    signer = os.environ.get("GITHUB_REPOSITORY")
+    if signer and f'REPOSITORY = "{signer}"' not in script:
+        fail(f"bootstrap.py must verify attestations against {signer}, which signs the releases")
     install_root = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / f"code-intel-install-{args.tag}"
     completed = check(
         [
@@ -266,8 +272,8 @@ def install_package(args: argparse.Namespace) -> None:
     Path(args.report).write_text(json.dumps(result, indent=2), encoding="utf-8")
     setup = result["setup"]
     engine = [action for action in setup["actions"] if action["name"] == "codegraph"]
-    if not engine or engine[0]["status"] not in ("installed", "already_present"):
-        fail(f"setup did not install the CodeGraph engine: {engine}")
+    if engine:
+        fail(f"setup must not download the optional CodeGraph engine by default: {engine}")
     print(f"bootstrap {result['status']} {result['tag']} -> {result['release_root']}")
     for hint in result.get("missing_tools", []):
         print(f"::warning::missing {hint['tool']}: {hint['install']}")
@@ -1203,7 +1209,7 @@ def release_tag(args: argparse.Namespace) -> None:
     version = re.search(r'(?m)^version\s*=\s*"([^"]+)"', cargo)
     if not version or version.group(1) != match.group(1):
         fail(f"release tag {args.tag} does not match Cargo package version {version and version.group(1)}")
-    if re.search(r"-(beta|rc)\.[0-9]+$", args.tag):
+    if re.search(r"-(beta|rc)(\.[0-9]+)+$", args.tag):
         print(f"pre-release tag {args.tag}: signed-tag gate skipped")
         return
     check(["git", "config", "gpg.ssh.allowedSignersFile", ".github/allowed_signers"], "git config", cwd=ROOT)

@@ -33,7 +33,7 @@ Do not infer a clean result from a partial run, provider outage, stale advisory,
    v0.7.1 the step 5 `--dry-run` still succeeds and returns a v0.7.1 plan; the real install in
    step 7 is rejected with "This release predates `code-intel setup`", and that is expected, not a
    success path. Only when the user
-   explicitly requests a prerelease, add `--version v0.7.2-beta.8 --channel prerelease` (the
+   explicitly requests a prerelease, add `--version v0.7.2-beta.8.1 --channel prerelease` (the
    bootstrap checks `--channel` even with `--version`, so a pinned prerelease needs both) or just
    `--channel prerelease`. Never add them on your own. For a
    first install and the per-version prerequisites (including the stable v0.7.1 manual path that

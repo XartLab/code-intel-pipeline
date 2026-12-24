@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <a href="https://github.com/2233admin/code-intel-pipeline/releases"><img src="https://img.shields.io/github/v/release/2233admin/code-intel-pipeline?include_prereleases" alt="Latest release"></a>
+  <a href="https://github.com/XartLab/code-intel-pipeline/releases"><img src="https://img.shields.io/github/v/release/XartLab/code-intel-pipeline?include_prereleases" alt="Latest release"></a>
 </p>
 
 <p align="center">
@@ -153,7 +153,7 @@ windows / macos / linux 三平台相同：**不需要 PowerShell，也不需要 
 
 ### 稳定版 v0.7.1：手动下载、校验、直接运行
 
-1. 从 [GitHub Releases](https://github.com/2233admin/code-intel-pipeline/releases) 下载 `code-intel-pipeline-v0.7.1-<platform>.zip` 和对应的 `.sha256`（`<platform>` 为 `windows` / `macos` / `linux`）。
+1. 从 [GitHub Releases](https://github.com/XartLab/code-intel-pipeline/releases) 下载 `code-intel-pipeline-v0.7.1-<platform>.zip` 和对应的 `.sha256`（`<platform>` 为 `windows` / `macos` / `linux`）。
 2. 按下文[验证发布来源](#验证发布来源)校验。
 3. 解压，直接运行包内二进制（Windows 上是 `code-intel.exe`），再读输出：
 
@@ -166,13 +166,13 @@ windows / macos / linux 三平台相同：**不需要 PowerShell，也不需要 
 
 ### 仅当前源码 / 预发布：`code-intel setup` 与 Skill bootstrap
 
-> 下面这些在 v0.7.1 稳定版里没有。`code-intel setup` 和 Skill 的 `scripts/bootstrap.py` 需要 `v0.7.2-beta.7` 或更新的版本：传 `--version v0.7.2-beta.8 --channel prerelease`（bootstrap 即使给了 `--version` 也会核对 `--channel`，所以两个都要传）或只传 `--channel prerelease`，并且只在用户明确要求时才用（#405）。默认的稳定频道下，真正的安装（`setup`）现在会被拒绝，报错是 "This release predates `code-intel setup`"；`--dry-run` 仍然成功。
+> 下面这些在 v0.7.1 稳定版里没有。`code-intel setup` 和 Skill 的 `scripts/bootstrap.py` 需要 `v0.7.2-beta.7` 或更新的版本：传 `--version v0.7.2-beta.8.1 --channel prerelease`（bootstrap 即使给了 `--version` 也会核对 `--channel`，所以两个都要传）或只传 `--channel prerelease`，并且只在用户明确要求时才用（#405）。默认的稳定频道下，真正的安装（`setup`）现在会被拒绝，报错是 "This release predates `code-intel setup`"；`--dry-run` 仍然成功。
 
 Codex 可以先安装官方结构的 Skill 包，再由 Skill 下载并校验该 Release；也可以在 `skills/code-intel-pipeline/` 下直接运行引导脚本：先看计划，再执行：
 
 ```bash
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --dry-run --json
-python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --channel prerelease --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --dry-run --json
+python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8.1 --channel prerelease --json
 ```
 
 它会下载当前平台的 GitHub Release ZIP，校验 SHA-256 和构建来源，解压后运行该 Release 自带的 `bin/code-intel setup`。`gh` 2.49+ 在场时先验 [GitHub Artifact Attestation](https://cli.github.com/manual/gh_attestation_verify)（证明这份 ZIP 确实产自本仓发布流水线，不只是字节没传坏），再校验 GitHub Release 提供的 SHA-256；`gh` 缺失或过旧会显式打印降级说明而不是静默只查 SHA-256。命令与验证记录见 [docs/release-provenance-runbook.md](docs/release-provenance-runbook.md)。第三方依赖安装需要显式选择。
@@ -189,7 +189,7 @@ python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --chann
 - 持久化 `PATH` 和 `CODE_INTEL_HOME`：Windows 写用户环境变量（新开终端生效）；macOS / Linux 写 `~/.config/code-intel/env.sh`，并在 `~/.profile`（以及存在的 `~/.bashrc` / `~/.bash_profile`，装了 zsh 时还有 `.zshenv`）里加一行 `. "…/env.sh"`。`--no-modify-path` 跳过这些修改。
 - 把 Skill 安装到 `~/.agents/skills/code-intel-pipeline`，并链接进 `~/.claude/skills` 和 `~/.codex/skills`（不允许链接时改为复制；已存在且不匹配的目录会被改名为 `<name>.replaced-<hex>`，从不删除）。`--no-skills` 跳过。
 - 通过 `claude`、`codex` 自己的 CLI 把 `code-intel serve --mcp` 登记为用户级 MCP server；已有的 `code-intel` 条目保留不动，某个 CLI 不在 `PATH` 上时给出手动命令。`--no-mcp` 跳过。
-- 从 npm 官方源下载 `get_code_context` 用的 CodeGraph 引擎（52–66 MB，解压后约 300 MB），用写在二进制里的 SHA-512 校验，装进数据目录，不影响你自己的 npm 包。`--no-codegraph` 跳过；下载失败不影响安装，之后运行 `code-intel provider codegraph install` 补装。装好后，每次运行 `code-intel <仓库>` 会顺带更新索引（存在仓库的 `.codegraph/`，不出现在 `git status` 里），最多花 5 分钟；设 `CODE_INTEL_CODEGRAPH_REFRESH=off` 可关闭。
+- 传 `--with-codegraph` 时，另从 npm 官方源下载可选的 CodeGraph 引擎（52–66 MB，解压后约 300 MB），用来查调用关系；用写在二进制里的 SHA-512 校验，装进数据目录，不影响你自己的 npm 包。下载失败不影响安装，也可以之后运行 `code-intel provider codegraph install` 补装。装好后，每次运行 `code-intel <仓库>` 会顺带更新索引（存在仓库的 `.codegraph/`，不出现在 `git status` 里），最多花 5 分钟；设 `CODE_INTEL_CODEGRAPH_REFRESH=off` 可关闭。
 - 最后运行 doctor（`--skip-doctor` 跳过）。缺失的外部工具（`rg`、`git`、`python`、`repowise`）会连同安装命令一起报告，`setup` 自己从不安装系统工具。
 
 重复运行是幂等的。其余参数：`--release-root`、`--repo-path`、`--platform`、`--json`。Artifact 默认写到 `<数据目录>/artifacts`（各平台相同）。
@@ -197,7 +197,7 @@ python scripts/bootstrap.py --repo-path "<repo>" --version v0.7.2-beta.8 --chann
 ### 源码构建（需要 Rust 工具链；当前源码，含 `setup`）
 
 ```bash
-git clone https://github.com/2233admin/code-intel-pipeline.git
+git clone https://github.com/XartLab/code-intel-pipeline.git
 cd code-intel-pipeline
 cargo build --release --locked -p code-intel
 mkdir -p bin && cp target/release/code-intel bin/    # Windows 为 code-intel.exe
@@ -211,8 +211,8 @@ bin/code-intel setup --repo-path ~/src/your-repo
 除了上面 Skill 自动做的 attestation + SHA-256 校验，人工也可以逐项验证：
 
 ```bash
-# 校验二进制确实产自本仓 CI（不是有人改了字节又同步改了 SHA-256）
-gh attestation verify code-intel-pipeline-v0.7.1-windows.zip --repo 2233admin/code-intel-pipeline
+# 校验二进制确实产自本仓 CI（不是有人改了字节又同步改了 SHA-256）；v0.7.1 没有构建来源证明，只能校验 SHA-256
+gh attestation verify code-intel-pipeline-v0.7.2-beta.8.1-windows.zip --repo XartLab/code-intel-pipeline
 
 # 校验 SHA-256 —— Windows
 certutil -hashfile code-intel-pipeline-v0.7.1-windows.zip SHA256
@@ -472,7 +472,7 @@ stdio MCP server，按需起、随 session 生灭。注册进 `.mcp.json` 后 Cl
 | `get_evidence` | 一条 finding 的证据链：哪些产物提到它、各自 sha256、记录时的 snapshot | 已提交 run |
 | `get_audit_status` | 各科室审计结论、评分、覆盖；没跑过 audit 会明说"不可用"而不是装绿 | 已提交 run |
 | `get_change_impact` | 改这些文件会波及谁、该先跑哪些测试 | **已提交 import 图 × 当前 `--repo-path`**；默认标 stale-advisory 并同时给出 recorded/current 两个 snapshot identity |
-| `get_code_context` | 语义定位、真实源码片段、符号及调用上下文 | **当前 `--repo-path` 的显式 CodeGraph 索引**；校验源码 snapshot 与 provider/database 身份，过期拒绝；partial/advisory，不能裁决门禁 |
+| `get_code_context` | 用一句话、一个短语或符号名找到对应的源码片段，带路径和行号；`engine: "codegraph"` 改查调用关系 | **当前工作树**，默认关键词检索，不用装引擎、不用建索引；CodeGraph 需要另装引擎并保持索引最新，过期会拒绝。都是 advisory，不能裁决门禁 |
 | `plan_structural_edit` | ast-grep 结构改写预览，只出匹配清单，不落盘 | **当前工作树**（不是已提交 run） |
 | `scan_security_findings` | 跑内置原创 ast-grep 安全规则集（csharp/go/java/javascript/python/rust/typescript），出 finding 清单 | **当前工作树**；advisory-only，findings 是复核提示不是已验证漏洞，从不影响 `get_gate_verdict` |
 
@@ -548,7 +548,7 @@ code-intel sentrux hotspots C:\path\to\repo\backend
 
 ## 全链路命令
 
-上面这些是编辑时的轻量问答，答案来自上一次已提交（committed）的 run，不重跑管线。CI 级的权威扫描、直接查证据、PR 门禁是另外四个命令——默认 `code-intel --help` 只列 6 个，这几个要 `code-intel --help --all` 才看得到。呼应 [#92](https://github.com/2233admin/code-intel-pipeline/issues/92) 的接入分层：
+上面这些是编辑时的轻量问答，答案来自上一次已提交（committed）的 run，不重跑管线。CI 级的权威扫描、直接查证据、PR 门禁是另外四个命令——默认 `code-intel --help` 只列 6 个，这几个要 `code-intel --help --all` 才看得到。呼应 [#92](https://github.com/XartLab/code-intel-pipeline/issues/92) 的接入分层：
 
 | 命令 | 档位 | 一句话 |
 | --- | --- | --- |

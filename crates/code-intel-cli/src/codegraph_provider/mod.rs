@@ -26,14 +26,14 @@ const REFRESH_VARIABLE: &str = "CODE_INTEL_CODEGRAPH_REFRESH";
 const REFRESH_BUDGET: Duration = Duration::from_secs(300);
 
 /// Bring the repository's index up to date, building it when `sync` cannot.
-/// `Ok(false)` means there is no engine on this machine.
+/// Does nothing on a machine without the engine.
 pub(crate) fn refresh(
     repo: &Path,
     artifact_root: Option<&Path>,
     quiet: bool,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     if std::env::var_os(REFRESH_VARIABLE).is_some_and(|value| value == "off") {
-        return Ok(true);
+        return Ok(());
     }
     let until = Instant::now() + REFRESH_BUDGET;
     let run_operation = |operation: &str| {
@@ -54,13 +54,13 @@ pub(crate) fn refresh(
     };
     let (code, status) = run_operation("status")?;
     if code == 69 {
-        return Ok(false);
+        return Ok(());
     }
     if code != 0 {
         return Err(first_diagnostic(&status));
     }
     if status["cache"]["usable"] == true {
-        return Ok(true);
+        return Ok(());
     }
     // A database without a binding is an index that did not finish, or one the
     // user built. Retrying it on every run could cost the whole budget each time.
@@ -71,13 +71,13 @@ pub(crate) fn refresh(
         ));
     }
     if !quiet {
-        eprintln!("Updating the code index for get_code_context...");
+        eprintln!("Updating the CodeGraph index...");
     }
     if status["cache"]["binding"] == "stale" && run_operation("sync")?.0 == 0 {
-        return Ok(true);
+        return Ok(());
     }
     match run_operation("index")? {
-        (0, _) => Ok(true),
+        (0, _) => Ok(()),
         // The engine failed or ran out of time; an explicit run has no budget.
         (70, result) => Err(format!(
             "{}; run: {}",

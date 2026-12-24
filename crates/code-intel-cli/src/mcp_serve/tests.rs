@@ -5,8 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use super::{handlers, tools, ServeContext};
-use crate::project_context::{ProjectContext, RepositoryBinding};
+use super::{handlers, tools, ServeContext, Startup};
+use crate::project_context::{ProjectContext, ProjectError, RepositoryBinding};
 
 /// A context pointing at a real directory with no committed run.
 ///
@@ -277,6 +277,7 @@ fn live_context_cannot_redirect_the_server_or_smuggle_provider_flags() {
         json!({"query": "auth", "repo": "../../../outside"}),
         json!({"query": "auth", "operation": "index"}),
         json!({"query": "auth", "artifactRoot": "/outside"}),
+        json!({"query": "auth", "engine": "grep"}),
         json!({"query": ""}),
         json!({"query": 42}),
         json!({}),
@@ -287,6 +288,66 @@ fn live_context_cannot_redirect_the_server_or_smuggle_provider_flags() {
         assert_eq!(payload["projectError"]["kind"], "usage");
         assert_eq!(payload["projectError"]["exitCode"], 64);
     }
+}
+
+/// The default engine answers from the files as they are, with nothing
+/// installed, indexed, committed or even under Git.
+#[test]
+fn code_context_answers_in_a_directory_that_was_never_prepared() {
+    let fixture = Fixture::create("code-context-default");
+    let context = fixture.context();
+    fs::write(
+        context.repo_path.join("billing.py"),
+        "import math\n\n\ndef round_invoice_total(amount):\n    return math.ceil(amount)\n",
+    )
+    .unwrap();
+    for query in ["round_invoice_total", "how are invoices rounded"] {
+        let response = call(&context, "get_code_context", json!({"query": query}));
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        let found = &tool_payload(&response)["matches"][0];
+        assert_eq!(found["path"], "billing.py");
+        assert_eq!(found["startLine"], 1);
+        assert!(found["text"].as_str().unwrap().contains("math.ceil"));
+    }
+}
+
+/// A client gives up on a server that stays silent while it reads history.
+#[test]
+fn the_handshake_does_not_wait_for_committed_evidence() {
+    let fixture = Fixture::create("pending");
+    let root = fixture.0.as_path();
+    fs::write(root.join("ledger.py"), "def close_ledger():\n    pass\n").unwrap();
+    let initialize =
+        super::handle_line(Startup::Pending(root), &request(1, "initialize", json!({})))
+            .expect("initialize response");
+    assert_eq!(
+        initialize["result"]["repositoryBinding"]["status"],
+        "pending"
+    );
+    let listed = super::handle_line(Startup::Pending(root), &request(2, "tools/list", json!({})))
+        .expect("tools/list response");
+    assert!(!listed["result"]["tools"].as_array().unwrap().is_empty());
+
+    let error = ProjectError::contract("ambiguous repository key");
+    let refused = super::handle_line(
+        Startup::Failed(root, &error),
+        &request(3, "tools/call", json!({"name": "get_facts"})),
+    )
+    .expect("tools/call response");
+    assert_eq!(refused["result"]["isError"], true);
+    assert_eq!(tool_payload(&refused)["error"], "ambiguous repository key");
+
+    // Searching the checkout depends on neither outcome.
+    let ask = json!({"name": "get_code_context", "arguments": {"query": "close_ledger"}});
+    for startup in [Startup::Pending(root), Startup::Failed(root, &error)] {
+        let found = super::handle_line(startup, &request(4, "tools/call", ask.clone()))
+            .expect("tools/call response");
+        assert_eq!(tool_payload(&found)["matches"][0]["path"], "ledger.py");
+    }
+    assert!(!super::needs_evidence(&request(5, "tools/call", ask)));
+    assert!(super::needs_evidence(
+        r#"{"id":6,"method":"tools\/call","params":{"name":"get_facts"}}"#
+    ));
 }
 
 /// The declared `1..=100` bound must hold for every tool that takes a limit,
@@ -422,7 +483,9 @@ fn serve_defaults_the_repository_name_to_the_published_directory_name() {
         "--artifact-root".to_string(),
         fixture.0.join("artifacts").display().to_string(),
     ];
-    let context = super::parse(&argv).expect("serve parses");
+    let context = super::parse(&argv)
+        .and_then(super::ServeArguments::resolve)
+        .expect("serve parses");
     assert_eq!(
         context.repo,
         fixture
@@ -447,7 +510,9 @@ fn serve_refuses_repository_keys_that_escape_the_artifact_root() {
             "--repo".to_string(),
             key.to_string(),
         ];
-        let error = super::parse(&argv).expect_err("repository key must stay under artifact root");
+        let error = super::parse(&argv)
+            .and_then(super::ServeArguments::resolve)
+            .expect_err("repository key must stay under artifact root");
         assert!(
             error.message().contains("one non-empty path component"),
             "{key:?}: {}",

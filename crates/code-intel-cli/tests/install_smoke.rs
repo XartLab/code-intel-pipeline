@@ -10,8 +10,9 @@ mod common;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn locate_on_path(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
@@ -23,6 +24,18 @@ fn locate_on_path(name: &str) -> PathBuf {
         .map(|dir| dir.join(&exe))
         .find(|candidate| candidate.is_file())
         .unwrap_or_else(|| panic!("{name} must be on PATH for this smoke"))
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create copy");
+    for entry in fs::read_dir(from).expect("read tree").flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("copy file");
+        }
+    }
 }
 
 /// PATH exposing only `git` and `rg`: the minimal host the native core path
@@ -277,10 +290,10 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
         "function load() {\n  return 1;\n}\n\nmodule.exports = { load };\n",
     )
     .expect("load.js");
-    let run = |binary: &Path, args: &[&str]| {
+    let run_in = |repo: &Path, binary: &Path, args: &[&str]| {
         let output = Command::new(binary)
             .args(args)
-            .current_dir(&repo)
+            .current_dir(repo)
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("LOCALAPPDATA", home.join("AppData/Local"))
@@ -296,7 +309,8 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     };
-    let commit = || {
+    let run = |binary: &Path, args: &[&str]| run_in(&repo, binary, args);
+    let commit_in = |repo: &Path| {
         for args in [
             vec!["init", "-q"],
             vec!["add", "."],
@@ -312,13 +326,13 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
         ] {
             let status = Command::new("git")
                 .args(&args)
-                .current_dir(&repo)
+                .current_dir(repo)
                 .status()
                 .expect("run git");
             assert!(status.success(), "git {args:?} failed");
         }
     };
-    commit();
+    commit_in(&repo);
 
     let (code, stdout, stderr) = run(
         &release_bin.join(exe),
@@ -327,7 +341,6 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
             "--no-modify-path",
             "--no-skills",
             "--no-mcp",
-            "--no-codegraph",
             "--skip-doctor",
             "--json",
         ],
@@ -346,8 +359,81 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
         &["sentrux", "--operation", "save_baseline", "--repo", "."],
     );
     assert_eq!(code, Some(0), "save_baseline:\n{stdout}\n{stderr}");
-    commit();
+    commit_in(&repo);
     let (code, stdout, stderr) = run(&installed, &["."]);
     assert_eq!(code, Some(0), "second run:\n{stdout}\n{stderr}");
     assert!(stdout.contains("[PASS]"), "{stdout}");
+
+    // Other repositories' history must not hold up the handshake (#575). Real
+    // clients keep stdin open and give up after about 30 seconds.
+    for other in 0..8 {
+        let other = scratch_dir.path().join(format!("other-{other}"));
+        copy_tree(&repo.join("src"), &other.join("src"));
+        copy_tree(&repo.join(".sentrux"), &other.join(".sentrux"));
+        // Its own content gives it its own lineage, so it is a repository of
+        // its own to the startup lookup, not a clone of the first.
+        fs::write(other.join("NAME"), other.display().to_string()).expect("name repository");
+        commit_in(&other);
+        let (code, stdout, stderr) = run_in(&other, &installed, &["."]);
+        assert_eq!(code, Some(0), "other repository:\n{stdout}\n{stderr}");
+    }
+    // Trailing bytes stand in for an older version. Only Windows locks a
+    // running program, and only Windows still runs a binary changed this way.
+    if cfg!(windows) {
+        let mut older = fs::read(&installed).expect("read installed binary");
+        older.extend(b"older version");
+        fs::write(&installed, older).expect("age the installed binary");
+    }
+    let started = std::time::Instant::now();
+    let mut server = Command::new(&installed)
+        .args(["serve", "--mcp"])
+        .current_dir(&repo)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("LOCALAPPDATA", home.join("AppData/Local"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("CODE_INTEL_HOME")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start the installed MCP server");
+    let mut stdin = server.stdin.take().unwrap();
+    let mut answers = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |request: &str| {
+        writeln!(stdin, "{request}").expect("write request");
+        answers.next().expect("an answer").expect("read answer")
+    };
+    let hello = ask(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#);
+    assert!(
+        hello.contains("verified") || hello.contains("pending"),
+        "{hello}"
+    );
+    let waited = started.elapsed();
+    assert!(waited.as_secs() < 20, "initialize took {waited:?}");
+    let found = ask(
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_code_context","arguments":{"query":"load"}}}"#,
+    );
+    assert!(found.contains("src/load.js"), "{found}");
+    println!(
+        "initialize {waited:?}, get_code_context {:?}",
+        started.elapsed()
+    );
+
+    let (code, stdout, stderr) = run(
+        &release_bin.join(exe),
+        &[
+            "setup",
+            "--no-modify-path",
+            "--no-skills",
+            "--no-mcp",
+            "--skip-doctor",
+        ],
+    );
+    assert_eq!(code, Some(0), "upgrade while in use:\n{stdout}\n{stderr}");
+    assert!(
+        fs::read(&installed).unwrap() == fs::read(release_bin.join(exe)).unwrap(),
+        "the running binary was not replaced"
+    );
+    drop(stdin);
+    server.wait().expect("server exits with its client");
 }

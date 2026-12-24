@@ -53,8 +53,6 @@ impl Fixture {
             .arg("--release-root")
             .arg(self.root.join("release"))
             .arg("--json")
-            // The download has its own real-network contract.
-            .arg("--no-codegraph")
             .args(extra)
             .env("HOME", self.home())
             .env("USERPROFILE", self.home())
@@ -98,6 +96,53 @@ fn platform_flags() -> Vec<&'static str> {
     } else {
         vec!["--skip-doctor"]
     }
+}
+
+/// An agent keeps `serve --mcp` running, and Windows locks a running program.
+#[test]
+fn an_upgrade_replaces_a_binary_that_is_running() {
+    let fixture = Fixture::new("running");
+    let (_, first) = fixture.setup(&platform_flags());
+    let bin = PathBuf::from(first["paths"]["bin"].as_str().unwrap());
+    let name = if cfg!(windows) {
+        "code-intel.exe"
+    } else {
+        "code-intel"
+    };
+    let mut server = std::process::Command::new(bin.join(name))
+        .args(["serve", "--mcp", "--repo-path"])
+        .arg(fixture.home())
+        .arg("--artifact-root")
+        .arg(fixture.root.join("artifacts"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let release = fixture.root.join("release/bin").join(name);
+    let mut upgraded = fs::read(&release).unwrap();
+    upgraded.extend(b"next version");
+    fs::write(&release, &upgraded).unwrap();
+    let (output, second) = fixture.setup(&platform_flags());
+    let running = server.try_wait().unwrap().is_none();
+    drop(server.stdin.take());
+    server.wait().unwrap();
+
+    assert!(running, "the old copy must survive its own replacement");
+    assert_eq!(output.status.code(), Some(0), "{second:#}");
+    assert_eq!(status(&Fixture::statuses(&second), "binary"), "installed");
+    assert!(fs::read(bin.join(name)).unwrap() == upgraded);
+
+    // Nothing holds the old copy any more, so the next install removes it.
+    upgraded.extend(b"!");
+    fs::write(&release, &upgraded).unwrap();
+    fixture.setup(&platform_flags());
+    let left = fs::read_dir(&bin)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|file| file.contains("old") || file.contains("staging"))
+        .collect::<Vec<_>>();
+    assert_eq!(left, Vec::<String>::new());
 }
 
 #[test]

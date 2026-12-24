@@ -43,7 +43,7 @@ git push origin v0.7.0
 ```
 
 `-s` signs with whatever `user.signingkey` resolves to. `release.yml` treats
-any tag that does **not** match `-beta.<n>` / `-rc.<n>` as GA and will
+any tag that does **not** match `-beta.<n>` / `-rc.<n>` (or a follow-up such as `-beta.8.1`) as GA and will
 `git verify-tag` it against `.github/allowed_signers` before building —
 an unsigned or unverifiable GA tag fails the release job closed. Beta/rc
 tags skip this check entirely, so pre-release cadence is unaffected.

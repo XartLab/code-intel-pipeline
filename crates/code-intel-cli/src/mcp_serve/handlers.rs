@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-use super::ServeContext;
+use super::{code_context, ServeContext};
 use crate::committed_evidence::{self, CommittedEvidence};
 use crate::project_context::{EvidenceQuery, ProjectError, QueryIntent};
 use crate::{capability, capability_inventory, change_impact, execution_policy, snapshot};
@@ -39,18 +39,11 @@ pub(super) fn call(
         "get_evidence" => evidence_chain(context, arguments),
         "get_audit_status" => audit_status(context, arguments),
         "get_change_impact" => blast_radius(context, arguments),
-        "get_code_context" => code_context(context, arguments),
+        "get_code_context" => code_context::answer(context, arguments),
         "plan_structural_edit" => structural_edit(context, arguments),
         "scan_security_findings" => security_findings(context, arguments),
         other => Err(ProjectError::contract(format!("unknown tool: {other}"))),
     }
-}
-
-fn code_context(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
-    expect_keys(arguments, &["query"])?;
-    let query = required_text(arguments, "query")?;
-    crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
-        .map_err(ProjectError::contract)
 }
 
 fn gate_verdict(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
@@ -522,7 +515,7 @@ fn staging_path() -> Result<PathBuf, ProjectError> {
 /// hint to a well-behaved client, not a guard. Rejecting unexpected keys here
 /// means a caller cannot smuggle an argument that a future version of a
 /// handler might start honouring.
-fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> {
+pub(super) fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> {
     let object = arguments
         .as_object()
         .ok_or_else(|| ProjectError::usage("arguments must be a JSON object"))?;
@@ -539,11 +532,11 @@ fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> 
     }
 }
 
-fn required_text(arguments: &Value, key: &str) -> Result<String, ProjectError> {
+pub(super) fn required_text(arguments: &Value, key: &str) -> Result<String, ProjectError> {
     optional_text(arguments, key)?.ok_or_else(|| ProjectError::usage(format!("{key} is required")))
 }
 
-fn optional_text(arguments: &Value, key: &str) -> Result<Option<String>, ProjectError> {
+pub(super) fn optional_text(arguments: &Value, key: &str) -> Result<Option<String>, ProjectError> {
     match arguments.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) if !value.is_empty() => Ok(Some(value.clone())),

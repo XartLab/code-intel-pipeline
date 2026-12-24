@@ -59,10 +59,14 @@ fn leading_tag(word: &str) -> Option<String> {
         return None;
     }
     let prerelease = parts.next().and_then(|part| {
-        let (kind, number) = part.trim_end_matches('.').split_once('.')?;
-        let number = number.split('.').next()?;
-        (matches!(kind, "alpha" | "beta" | "rc") && numeric(number))
-            .then(|| format!("-{kind}.{number}"))
+        let (kind, numbers) = part.split_once('.')?;
+        let numbers = numbers
+            .split('.')
+            .take_while(|number| numeric(number))
+            .collect::<Vec<_>>()
+            .join(".");
+        (matches!(kind, "alpha" | "beta" | "rc") && !numbers.is_empty())
+            .then(|| format!("-{kind}.{numbers}"))
     });
     Some(format!("{line}{core}{}", prerelease.unwrap_or_default()))
 }
@@ -88,7 +92,7 @@ fn tags_are_read_from_commands_and_asset_names_only() {
     assert_eq!(
         documented_tags(
             "needs v9.9.9 or newer\nbootstrap.py --version v0.7.2-beta.8 --channel prerelease\n\
-             code-intel-pipeline-v0.7.1-windows.zip code-intel-pipeline-v0.7.0-beta.6-linux.zip\n\
+             code-intel-pipeline-v0.7.1-windows.zip code-intel-pipeline-v0.7.0-beta.6.1-linux.zip\n\
              --tag configs-v0.1.0. --version <tag> /releases/tag/v1.0.0"
         ),
         [
@@ -96,7 +100,7 @@ fn tags_are_read_from_commands_and_asset_names_only() {
             "configs-v0.1.0",
             "v1.0.0",
             "v0.7.1",
-            "v0.7.0-beta.6"
+            "v0.7.0-beta.6.1"
         ]
     );
     assert!(!all_documented().is_empty());
