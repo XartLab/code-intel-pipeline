@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -23,8 +23,13 @@ const PROVIDER_DEADLINE: Duration = Duration::from_secs(900);
 /// Run a CodeGraph command under `PROVIDER_DEADLINE`, delegating the kill and
 /// reap to the shared `node_timeout` executor so a stalled provider cannot hold
 /// the cache lock forever.
-fn run_bounded(command: Command, label: &str) -> Result<Output, Failure> {
-    node_timeout::run_with_timeout(command, PROVIDER_DEADLINE).map_err(|error| match error {
+fn run_bounded(command: Command, label: &str, until: Option<Instant>) -> Result<Output, Failure> {
+    let limit = until.map_or(PROVIDER_DEADLINE, |until| {
+        until
+            .saturating_duration_since(Instant::now())
+            .min(PROVIDER_DEADLINE)
+    });
+    node_timeout::run_with_timeout(command, limit).map_err(|error| match error {
         NodeTimeoutError::TimedOut { elapsed, limit } => Failure::new(
             70,
             format!(
@@ -55,18 +60,31 @@ pub(super) struct Engine {
     prefix: Vec<String>,
     sdk: Option<(PathBuf, PathBuf)>,
     pub identity: Value,
+    until: Option<Instant>,
 }
 
 impl Engine {
-    pub fn discover(repo: &Path) -> Result<Self, Failure> {
+    pub fn discover(repo: &Path, until: Option<Instant>) -> Result<Self, Failure> {
         let executable = match env::var_os("CODE_INTEL_CODEGRAPH_BIN") {
             Some(value) => {
                 let path = PathBuf::from(value);
-                if !path.is_absolute() { return Err(Failure::usage("CODE_INTEL_CODEGRAPH_BIN must be absolute")); }
-                if !path.is_file() { return Err(Failure::unavailable(format!("CodeGraph executable unavailable: {}", path.display()))); }
+                if !path.is_absolute() {
+                    return Err(Failure::usage("CODE_INTEL_CODEGRAPH_BIN must be absolute"));
+                }
+                if !path.is_file() {
+                    return Err(Failure::unavailable(format!(
+                        "CodeGraph executable unavailable: {}",
+                        path.display()
+                    )));
+                }
                 path
             }
-            None => super::tool_path::locate("codegraph", None).ok_or_else(|| Failure::unavailable("CodeGraph is not installed on absolute PATH; install official CodeGraph >=1.6.7"))?,
+            None => super::bundle::installed_launcher()
+                .or_else(|| super::tool_path::locate("codegraph", None))
+                .ok_or_else(|| {
+                    Failure::unavailable("CodeGraph is not installed; the reviewed engine is 1.6.7")
+                        .fixed_by("install")
+                })?,
         };
         let executable = fs::canonicalize(executable)
             .map_err(|e| Failure::io(format!("resolve CodeGraph executable: {e}")))?;
@@ -219,6 +237,7 @@ impl Engine {
             prefix,
             sdk,
             identity: Value::Null,
+            until,
         };
         let version_output = engine.invoke(repo, &["--version".into()])?;
         if !version_output.status.success() {
@@ -270,7 +289,7 @@ impl Engine {
     pub fn invoke(&self, repo: &Path, args: &[String]) -> Result<Output, Failure> {
         let mut command = self.command(repo, &self.command);
         command.args(&self.prefix).args(args);
-        run_bounded(command, "launch CodeGraph")
+        run_bounded(command, "launch CodeGraph", self.until)
     }
 
     pub fn invocation(&self, args: &[String]) -> Value {
@@ -288,7 +307,7 @@ impl Engine {
             .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
-        run_bounded(command, "launch CodeGraph SDK initialization")
+        run_bounded(command, "launch CodeGraph SDK initialization", self.until)
     }
 
     /// Upstream's own account of the index it just wrote. A failed or
@@ -326,7 +345,7 @@ impl Engine {
             .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
-        let output = run_bounded(command, "read CodeGraph SDK indexed inventory")?;
+        let output = run_bounded(command, "read CodeGraph SDK indexed inventory", self.until)?;
         if !output.status.success() {
             return Err(Failure::process(
                 "CodeGraph SDK indexed inventory failed",

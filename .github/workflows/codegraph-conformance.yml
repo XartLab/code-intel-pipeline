@@ -61,7 +61,7 @@ jobs:
           cargo fmt -p code-intel -- --check
           cargo test -p code-intel --locked --test codegraph_provider
       - name: Real upstream index, query and synchronization contracts
-        run: cargo test -p code-intel --locked --test codegraph_provider -- --ignored --nocapture
+        run: cargo test -p code-intel --locked --test codegraph_provider --test codegraph_install -- --ignored --nocapture
       - name: Agent query boundary contracts
         run: cargo test -p code-intel --locked --bin code-intel mcp_serve
       - name: Existing admission and native CodeNexus contracts

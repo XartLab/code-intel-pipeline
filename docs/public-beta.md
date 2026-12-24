@@ -145,7 +145,7 @@ or, from an extracted `v0.7.2-beta.7`-or-newer package:
 links it into `~/.claude/skills` and `~/.codex/skills`, registers
 `code-intel serve --mcp` as a user-level MCP server through the `claude` and
 `codex` CLIs when they are on `PATH` (an existing `code-intel` entry is kept),
-then runs doctor. `--no-modify-path`, `--no-skills`, `--no-mcp` and
+then runs doctor. `--no-modify-path`, `--no-skills`, `--no-mcp`, `--no-codegraph` and
 `--skip-doctor` skip those steps; add
 `--language zh|en` to record the repo's report language. Missing external
 tools are reported with an install command; setup never installs system

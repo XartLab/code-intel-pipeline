@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`get_code_context` 开箱即用**：`code-intel setup` 下载并校验 CodeGraph 引擎（`--no-codegraph` 跳过，也可单独运行 `code-intel provider codegraph install`）；`code-intel <仓库>` 顺带建立或更新索引，最多花 5 分钟，失败只在 stderr 提示，不影响分析结果，`CODE_INTEL_CODEGRAPH_REFRESH=off` 可关闭；引擎或索引没准备好时，MCP 直接给出要运行的命令。
+
 ### Changed
 
 - **CodeGraph 升级到 1.6.7**（[#542](https://github.com/XartLab/code-intel-pipeline/issues/542)）：最低版本从 1.6.2 提到 1.6.7，旧引擎建的索引要重新 `index`。上游的 `affected` 现在默认跳过只经 HTTP、队列或事件到达的依赖方，结果会注明，加 `--cross-tier` 可以包含它们。
@@ -14,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **失败的 CodeGraph 索引不再被当成可用**：`index` 和 `sync` 完成后先核对引擎自己报告的状态，失败或中断时拒绝绑定，覆盖不全时在 `diagnostics` 里说明。
+- **被中断的 CodeGraph 操作不再锁死索引**：改用操作系统锁，进程结束就释放，不用再手动删锁文件。
 
 ## [0.7.2-beta.7] — 2026-12-24
 

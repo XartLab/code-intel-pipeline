@@ -1110,13 +1110,13 @@ Commands:
   sentrux-debt-register --failures <sentrux-failures.json> [--repo <path>] [--out <sentrux-debt-register.json>]
   doctor [--artifact-root <path>] [--json]
   doctor bootstrap [--repo <alias>] [--repo-path <path>] [--config <pipeline.config.json>] [--platform auto|windows|macos|linux] [--no-require-repowise] [--json]
-  setup [--release-root <dir>] [--repo-path <path>] [--language zh|en] [--platform auto|windows|macos|linux] [--no-modify-path] [--no-skills] [--no-mcp] [--skip-doctor] [--json] (finish a Skill install: binary into bin, PATH/CODE_INTEL_HOME, Skill links, agent MCP registration, doctor; never installs system tools)
+  setup [--release-root <dir>] [--repo-path <path>] [--language zh|en] [--platform auto|windows|macos|linux] [--no-modify-path] [--no-skills] [--no-mcp] [--no-codegraph] [--skip-doctor] [--json] (finish a Skill install: binary into bin, PATH/CODE_INTEL_HOME, Skill links, agent MCP registration, CodeGraph engine download, doctor; never installs system tools)
   provider|providers [--action List|Plan|Validate|Invoke] [--provider repowise] [--operation <name>] [--repo <path>] [--language zh] [--write] [--json]
   provider repowise-adapt --request <native.json|-> --artifact-root <directory> --evaluated-at <unix-seconds> --max-age-seconds <seconds>
   provider sentrux-adapt --request <native.json|-> --artifact-root <directory> --evaluated-at <unix-seconds> --max-age-seconds <seconds>
   provider session-adapt --repo <repo> --trace <mindwalk-trace.json> [--hotspots <sentrux-hotspots-or-dsm.json>] [--out <session-evidence.json>] [--working-tree-policy head_only|explicit_overlay]
   provider codenexus-adapt --request <native.json|-> --artifact-root <directory> --evaluated-at <unix-seconds> --max-age-seconds <seconds>
-  provider codegraph <index|sync|status|query|explore|node|callers|callees|impact|affected|files> --repo <path> [--query <text>] [--changed <relative-path>] [--file <relative-path>] [--limit <n>] [--depth <n>] [--artifact-root <directory>]
+  provider codegraph <index|sync|status|query|explore|node|callers|callees|impact|affected|files> --repo <path> [--query <text>] [--changed <relative-path>] [--file <relative-path>] [--limit <n>] [--depth <n>] [--cross-tier] [--artifact-root <directory>] | provider codegraph install
   codenexus generate --repo <path> [--target <path>] --out <codenexus-context.json> [--observed-at <unix-seconds>] [--max-files <count>] [--max-references-per-file <count>]
   provider file-boundary --request <request.json> --out <result.json>
   provider runtime-ci-evidence --artifact-root <directory> --request <request.json> --out <summary.json>

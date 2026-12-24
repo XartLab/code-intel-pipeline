@@ -315,7 +315,7 @@ fn recovery(context: &ServeContext, error: &ProjectError) -> String {
             "{message}; ast-grep is not installed: npm install -g @ast-grep/cli, then retry"
         );
     }
-    if error.exit_code() == 64 {
+    if error.exit_code() == 64 || message.contains("; run: code-intel provider codegraph ") {
         return message.to_string();
     }
     format!("{message}; rerun: {}", handlers::rerun_command(context))

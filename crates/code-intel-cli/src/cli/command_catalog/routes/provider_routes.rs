@@ -17,6 +17,7 @@ pub(super) const CODEGRAPH: super::RawRoute = super::RawRoute {
             super::CommandEffect::RepoRead,
             super::CommandEffect::LocalWrite,
             super::CommandEffect::ProcessSpawn,
+            super::CommandEffect::Network,
         ],
         output_contract: super::OutputContract::ArtifactFilesAndStdout {
             artifact_identities: &["code-intel-evidence-payload.v1"],
