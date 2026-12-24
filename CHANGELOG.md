@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **CI 检查文档里的安装版本是否真的发布过**（[#566](https://github.com/XartLab/code-intel-pipeline/issues/566)）：PR 上放行正在准备发布的版本，每天的定时检查不放行。
+
 ## [0.7.2-beta.8] — 2026-12-24
 
 `get_code_context` works after `code-intel setup` alone, on CodeGraph 1.6.7.
