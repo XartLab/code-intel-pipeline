@@ -89,6 +89,8 @@ fn a_long_named_file_leaves_room_for_the_others() {
 fn a_shortened_passage_keeps_the_matching_lines_and_their_numbers() {
     assert_eq!(densest(&[0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0], 3), 2);
     assert_eq!(densest(&[1.0, 0.0, 0.0, 0.0, 3.0], 2), 3);
+    // Two equal matches too far apart for one cut: the first, not the gap.
+    assert_eq!(densest(&[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 2), 0);
     assert_eq!(densest(&[0.0, 0.0], 2), 0);
     assert_eq!(densest(&[], 0), 0);
 }

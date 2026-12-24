@@ -371,8 +371,9 @@ fn render(
     answer
 }
 
-/// Where the `keep` neighbouring lines with the highest sum start; the middle
-/// one of equal places, so that the matches are not left on an edge.
+/// Where the `keep` neighbouring lines with the highest sum start. Moving the
+/// cut a little often changes nothing; the middle of the first such run keeps
+/// the matches off its edges.
 fn densest(scores: &[f64], keep: usize) -> usize {
     let sums = scores
         .windows(keep.max(1))
@@ -380,8 +381,8 @@ fn densest(scores: &[f64], keep: usize) -> usize {
         .collect::<Vec<_>>();
     let best = sums.iter().copied().fold(0.0, f64::max);
     let first = sums.iter().position(|sum| *sum == best).unwrap_or(0);
-    let last = sums.iter().rposition(|sum| *sum == best).unwrap_or(0);
-    (first + last) / 2
+    let run = sums.iter().skip(first).take_while(|sum| **sum == best);
+    first + run.count().saturating_sub(1) / 2
 }
 
 /// A tracked path can lead out of the checkout through a linked directory.
