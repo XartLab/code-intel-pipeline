@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 
 use crate::project_context::{ProjectContext, ProjectError, ProjectSelector, RepositoryBinding};
 
+mod code_context;
 mod handlers;
 mod tools;
 
@@ -298,7 +299,7 @@ fn serve(
 
 fn needs_evidence(line: &str) -> bool {
     serde_json::from_str::<Value>(line).is_ok_and(|message| {
-        message["method"] == "tools/call" && !handlers::is_live_search(&message["params"])
+        message["method"] == "tools/call" && !code_context::is_live_search(&message["params"])
     })
 }
 
@@ -345,10 +346,11 @@ fn dispatch(startup: Startup<'_>, id: Value, method: &str, params: &Value) -> Va
         "tools/call" => match startup {
             Startup::Ready(context) => tools_call(context, id, params),
             Startup::Pending(root) | Startup::Failed(root, _)
-                if handlers::is_live_search(params) =>
+                if code_context::is_live_search(params) =>
             {
                 let arguments = params.get("arguments").cloned();
-                let answer = handlers::live_search(root, &arguments.unwrap_or_else(|| json!({})));
+                let answer =
+                    code_context::live_search(root, &arguments.unwrap_or_else(|| json!({})));
                 success(
                     id,
                     match answer {

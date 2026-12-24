@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-use super::ServeContext;
+use super::{code_context, ServeContext};
 use crate::committed_evidence::{self, CommittedEvidence};
 use crate::project_context::{EvidenceQuery, ProjectError, QueryIntent};
 use crate::{capability, capability_inventory, change_impact, execution_policy, snapshot};
@@ -39,55 +39,11 @@ pub(super) fn call(
         "get_evidence" => evidence_chain(context, arguments),
         "get_audit_status" => audit_status(context, arguments),
         "get_change_impact" => blast_radius(context, arguments),
-        "get_code_context" => code_context(context, arguments),
+        "get_code_context" => code_context::answer(context, arguments),
         "plan_structural_edit" => structural_edit(context, arguments),
         "scan_security_findings" => security_findings(context, arguments),
         other => Err(ProjectError::contract(format!("unknown tool: {other}"))),
     }
-}
-
-fn code_context(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
-    if arguments["engine"] != "codegraph" {
-        return live_search(&context.repo_path, arguments);
-    }
-    expect_keys(arguments, &["query", "engine"])?;
-    let query = required_text(arguments, "query")?;
-    crate::codegraph_provider::explore(&context.repo_path, &query, &context.artifact_root)
-        .map(served_exploration)
-        .map_err(ProjectError::contract)
-}
-
-/// The one tool call that reads only the checkout, so it neither waits for
-/// committed evidence nor fails with it.
-pub(super) fn is_live_search(params: &Value) -> bool {
-    params["name"] == "get_code_context" && params["arguments"]["engine"] != "codegraph"
-}
-
-pub(super) fn live_search(repo_path: &Path, arguments: &Value) -> Result<Value, ProjectError> {
-    expect_keys(arguments, &["query", "engine"])?;
-    let query = required_text(arguments, "query")?;
-    match optional_text(arguments, "engine")?.as_deref() {
-        None | Some("keyword") => {
-            crate::code_search::search(repo_path, &query).map_err(ProjectError::usage)
-        }
-        Some(other) => Err(ProjectError::usage(format!(
-            "engine must be keyword or codegraph, got {other}"
-        ))),
-    }
-}
-
-/// `explore` as an agent reads it. The raw engine output repeats `result`, and
-/// the admission record is audit material that is already on disk under
-/// `artifactRoot`; together they were four fifths of the answer (#575).
-fn served_exploration(mut result: Value) -> Value {
-    if let Some(fields) = result.as_object_mut() {
-        fields.remove("rawOutput");
-    }
-    result["admission"] = json!({
-        "status": result["admission"]["status"],
-        "domainVerdict": result["admission"]["domainVerdict"],
-    });
-    result
 }
 
 fn gate_verdict(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
@@ -559,7 +515,7 @@ fn staging_path() -> Result<PathBuf, ProjectError> {
 /// hint to a well-behaved client, not a guard. Rejecting unexpected keys here
 /// means a caller cannot smuggle an argument that a future version of a
 /// handler might start honouring.
-fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> {
+pub(super) fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> {
     let object = arguments
         .as_object()
         .ok_or_else(|| ProjectError::usage("arguments must be a JSON object"))?;
@@ -576,11 +532,11 @@ fn expect_keys(arguments: &Value, allowed: &[&str]) -> Result<(), ProjectError> 
     }
 }
 
-fn required_text(arguments: &Value, key: &str) -> Result<String, ProjectError> {
+pub(super) fn required_text(arguments: &Value, key: &str) -> Result<String, ProjectError> {
     optional_text(arguments, key)?.ok_or_else(|| ProjectError::usage(format!("{key} is required")))
 }
 
-fn optional_text(arguments: &Value, key: &str) -> Result<Option<String>, ProjectError> {
+pub(super) fn optional_text(arguments: &Value, key: &str) -> Result<Option<String>, ProjectError> {
     match arguments.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) if !value.is_empty() => Ok(Some(value.clone())),
