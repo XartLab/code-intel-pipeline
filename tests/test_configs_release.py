@@ -204,7 +204,7 @@ class PackagedInventory(unittest.TestCase):
         self.assertIn('gh release download "$TAG" --dir "$work"', staged)
         self.assertIn('--tag "$TAG" --dist "$work"', staged)
         self.assertNotIn('--tag "$TAG" --dir', staged)
-        self.assertIn('--tag "$TAG" --dir', public)
+        self.assertIn('diff -r dist "$public"', public)
 
 
 class CompatibilityGateTests(unittest.TestCase):

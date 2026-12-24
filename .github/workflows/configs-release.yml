@@ -359,7 +359,7 @@ jobs:
           TAG: ${{ needs.configs-gate.outputs.tag }}
         run: gh release edit "$TAG" --draft=false
 
-      - name: Verify the public release as a consumer
+      - name: Verify the public release is what the gate accepted
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.configs-gate.outputs.tag }}
@@ -370,9 +370,9 @@ jobs:
             echo "::error::$TAG points at $tagged, expected $GITHUB_SHA"
             exit 1
           fi
-          python3 scripts/verify_configs_release.py \
-            --tag "$TAG" --dir "$(mktemp -d)/download" \
-            --expect-commit "$GITHUB_SHA" 2>&1 | tee -a "$RUNNER_TEMP/verify.log"
+          public="$(mktemp -d)"
+          gh release download "$TAG" --dir "$public"
+          diff -r dist "$public"
 
       - name: Upload the verification log
         if: ${{ always() }}

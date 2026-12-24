@@ -108,7 +108,7 @@ python scripts/verify_configs_release.py --classify \
 
 | 触发 | 行为 |
 |---|---|
-| push 到 main 且改动落在配置面 | 构建 → 验收 → 打包 → 草稿发布 → 净环境校验 → 转正式 → 按消费者路径复验 |
+| push 到 main 且改动落在配置面 | 构建 → 验收 → 打包 → 草稿发布 → 净环境校验 → 转正式 → 复验公开资产 |
 | 同一批路径的 pull_request | 同一条门禁，干跑，`contents: read`，不发布 |
 | `workflow_dispatch`（仅 main） | 对当前 `configs/version.json` 重跑；tag 与版本文件不一致直接失败 |
 
@@ -117,7 +117,7 @@ python scripts/verify_configs_release.py --classify \
   `--draft=false` 转正。校验失败时不会留下一个「看起来已接受」的公开 release。
 - 上传不使用 `--clobber`，已公开的 release 永不替换。失败的 run 留下的草稿从未公开，下次 run
   会删掉它，再用自己的提交和资产重建。
-- 转正后再用上面「消费」一节的命令复验公开的 release，并确认 tag 指向本次提交。
+- 转正后确认 tag 指向本次提交，并重新下载公开资产，与通过门禁的文件逐字节比对。
 - 校验日志与 acceptance 报告作为该次 run 的 artifact 保存，run 链接写进 release notes。
 
 ## 验收入口
