@@ -1209,7 +1209,7 @@ def release_tag(args: argparse.Namespace) -> None:
     version = re.search(r'(?m)^version\s*=\s*"([^"]+)"', cargo)
     if not version or version.group(1) != match.group(1):
         fail(f"release tag {args.tag} does not match Cargo package version {version and version.group(1)}")
-    if re.search(r"-(beta|rc)\.[0-9]+$", args.tag):
+    if re.search(r"-(beta|rc)(\.[0-9]+)+$", args.tag):
         print(f"pre-release tag {args.tag}: signed-tag gate skipped")
         return
     check(["git", "config", "gpg.ssh.allowedSignersFile", ".github/allowed_signers"], "git config", cwd=ROOT)

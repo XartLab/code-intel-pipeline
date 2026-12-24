@@ -163,7 +163,7 @@ fn parse(raw: &[String]) -> Result<Options, String> {
                 options.codegraph = true;
                 1
             }
-            // The default since beta.9; beta.8 instructions still pass it.
+            // The default since beta.8.1; beta.8 instructions still pass it.
             "--no-codegraph" => {
                 options.codegraph = false;
                 1

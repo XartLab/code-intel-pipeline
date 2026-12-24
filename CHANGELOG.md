@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.2-beta.9] — 2026-12-24
+## [0.7.2-beta.8.1] — 2026-12-24
 
 `get_code_context` answers right after installation, with nothing to download or index.
 
