@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CodeGraph 升级到 1.6.7**（[#542](https://github.com/XartLab/code-intel-pipeline/issues/542)）：最低版本从 1.6.2 提到 1.6.7，旧引擎建的索引要重新 `index`。上游的 `affected` 现在默认跳过只经 HTTP、队列或事件到达的依赖方，结果会注明，加 `--cross-tier` 可以包含它们。
+
+### Fixed
+
+- **失败的 CodeGraph 索引不再被当成可用**：`index` 和 `sync` 完成后先核对引擎自己报告的状态，失败或中断时拒绝绑定，覆盖不全时在 `diagnostics` 里说明。
+
 ## [0.7.2-beta.7] — 2026-12-24
 
 First release installable through the Skill with no PowerShell: `bootstrap.py` verifies the release, then runs its `code-intel setup`.

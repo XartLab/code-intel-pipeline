@@ -14,7 +14,7 @@ code-intel provider codegraph status --repo . --artifact-root <outside-repo-arti
 code-intel provider codegraph query --repo . --query codenexus_admission --limit 10 --artifact-root <outside-repo-artifacts>
 code-intel provider codegraph callers --repo . --query build_active_context --file crates/code-intel-cli/src/codenexus_lite.rs --artifact-root <outside-repo-artifacts>
 code-intel provider codegraph impact --repo . --query build_active_context --depth 2 --artifact-root <outside-repo-artifacts>
-code-intel provider codegraph affected --repo . --changed crates/code-intel-cli/src/codenexus_lite.rs --artifact-root <outside-repo-artifacts>
+code-intel provider codegraph affected --repo . --changed crates/code-intel-cli/src/codenexus_lite.rs [--cross-tier] --artifact-root <outside-repo-artifacts>
 code-intel provider codegraph explore --repo . --query "codenexus_admission build_active_context" --limit 3 --artifact-root <outside-repo-artifacts>
 code-intel provider codegraph sync --repo . --artifact-root <outside-repo-artifacts>
 ```
@@ -43,19 +43,32 @@ The new result contract is `code-intel-codegraph-result.v1`. Read results retain
 
 ## Installation and runtime identity
 
-Reviewed upstream: [v1.6.2](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.2), commit `6560052a6f856855d3f71eee838fd66ccfa4285d`. The floor is stable 1.6.2; newer versions are not forcibly downgraded. CI pins the reviewed version and runs actual upstream contracts on Windows, Linux and macOS.
+Reviewed upstream: [v1.6.7](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.7), commit `1dd70eb2f9987e2110f8962557f467f6107a94ae`. The npm packages attest build commit `a9ca3998927a91e840c63cc3defa9f83b091032b`, which differs from the tag only in `CHANGELOG.md`. The floor is stable 1.6.7; newer versions are not forcibly downgraded. CI pins the reviewed version and runs actual upstream contracts on Windows, Linux and macOS.
 
 ```text
-npm install --global @colbymchenry/codegraph@1.6.2 --ignore-scripts
+npm install --global @colbymchenry/codegraph@1.6.7 --ignore-scripts
 codegraph --version
 codegraph telemetry off
 ```
 
-On this Windows host, installation exited 0 (`added 2 packages`), version reported `1.6.2`, and a separate telemetry-status invocation confirmed the persisted disabled choice. The adapter additionally sets `DO_NOT_TRACK=1`, `CODEGRAPH_TELEMETRY=0`, `CODEGRAPH_NO_UPDATE_CHECK=1`, `CODEGRAPH_NO_DOWNLOAD=1`, `CODEGRAPH_NO_DAEMON=1` and `CODEGRAPH_NO_WATCH=1` for its children. A saved telemetry choice alone does not prove update checks are disabled for standalone upstream commands.
+For the original 1.6.2 adoption on this Windows host, installation exited 0 (`added 2 packages`), version reported `1.6.2`, and a separate telemetry-status invocation confirmed the persisted disabled choice. The adapter additionally sets `DO_NOT_TRACK=1`, `CODEGRAPH_TELEMETRY=0`, `CODEGRAPH_NO_UPDATE_CHECK=1`, `CODEGRAPH_NO_DOWNLOAD=1`, `CODEGRAPH_NO_DAEMON=1` and `CODEGRAPH_NO_WATCH=1` for its children. A saved telemetry choice alone does not prove update checks are disabled for standalone upstream commands.
 
 The npm Windows bundle can be nested under the main package. The adapter resolves the trusted launcher, then invokes its bundled Node and CLI/SDK directly; it does not invoke npm's PowerShell shim or interpolate a shell command. An explicit `CODE_INTEL_CODEGRAPH_BIN` override must be absolute. Provider fingerprints cover the launcher, runtime, SDK entry, CLI entry and package identity—not every transitive dependency byte.
 
-Upstream license: [MIT, copyright 2026 Colby Mchenry](https://github.com/colbymchenry/codegraph/blob/6560052a6f856855d3f71eee838fd66ccfa4285d/LICENSE). No parser or storage implementation was copied into this repository. Preserve the upstream notice when redistributing its package or substantial source. The installed external engine remains a separate dependency.
+Upstream license: [MIT, copyright 2026 Colby Mchenry](https://github.com/colbymchenry/codegraph/blob/1dd70eb2f9987e2110f8962557f467f6107a94ae/LICENSE). No parser or storage implementation was copied into this repository. Preserve the upstream notice when redistributing its package or substantial source. The installed external engine remains a separate dependency.
+
+### 1.6.2 to 1.6.7 review (2026-12-24)
+
+This was a static review of the source and the published packages; the real-engine contracts run in CI.
+
+- The SDK entry, CLI options, version output and bundle layout the adapter uses are unchanged. JSON output only gained fields.
+- Upstream's launchers now cap Node's young generation with `--max-semi-space-size=16`. The adapter starts the bundled Node itself, so it passes the same flag.
+- `affected` now skips dependents reached only across a process boundary (HTTP client to route, job to consumer, event to handler). The adapter keeps that default, says so in `uncertainty`, and accepts `--cross-tier` to follow them.
+- The extraction version moved from 27 to 30, so indexes built by an older engine must be rebuilt. The snapshot binding includes the provider version, so reads and `sync` refuse such an index until an explicit `index`. Upstream itself only warns.
+- After `index` or `sync` the adapter reads `status --json` before publishing a binding. It refuses a failed or interrupted index and reports partial coverage in `diagnostics`. A failed first index could previously be bound.
+- Upstream raised its source-file limit from 1 MiB to 4 MiB. The 1 MiB check in `storage.rs` bounds the adapter's own binding file and is unrelated.
+- The license text is unchanged. The seven npm packages declare no install scripts. Telemetry, update checks and downloads stay disabled by the variables above.
+- Not verified: Sigstore signatures, and that the prebuilt kernel binary matches its source.
 
 ## Snapshot and cache safety
 
@@ -65,9 +78,11 @@ Upstream license: [MIT, copyright 2026 Colby Mchenry](https://github.com/colbymc
 - Source hashing excludes the ignored database and evidence artifacts. Evidence roots inside the repository, including through parent components, are rejected. Content-addressed payloads referenced by admission remain persisted outside the source tree.
 - A repository-local writer lock prevents concurrent adapter cache mutation. A leftover crash lock requires explicit owner inspection/removal; there is no automatic stale-lock takeover.
 - Database and nonempty WAL bytes are fingerprinted. An absent WAL and a zero-byte WAL are equivalent: the official read-only SDK creates an empty WAL without changing database contents. Nonempty WAL changes still invalidate the binding.
-- Initial indexing uses the official SDK under the lock, not `codegraph init --yes`. In 1.6.2, that CLI initialization with no-watch mode installs Git sync hooks. The adapter does not install hooks or change `.mcp.json`/root ignore files at runtime.
+- Initial indexing uses the official SDK under the lock, not `codegraph init --yes`. In 1.6.7, as in 1.6.2, that CLI initialization with no-watch mode installs Git sync hooks. The adapter does not install hooks or change `.mcp.json`/root ignore files at runtime.
 
 ## Observed verification
+
+[CI run 51516593478](https://github.com/XartLab/code-intel-pipeline/actions/runs/51516593478), at `34184b0f80ee8152badcc46af60b4089f0fc20e0`, passed the six real-upstream contracts against 1.6.7 on Windows, Linux and macOS. The observations below are from the original 1.6.2 adoption.
 
 The original standalone installation indexed 338 files / 7,588 nodes / 22,231 edges. The isolated adapter checkout subsequently indexed 350 files / 7,743 nodes / 22,789 edges and returned a current binding with exit 0. These are observations of different trees, **not** a speed or accuracy comparison. Unsupported sources remain unsupported; this checkout's `.ps1` sources are not semantically indexed. No A/B performance or retrieval-recall improvement has been measured.
 
@@ -82,7 +97,7 @@ cargo build -p code-intel --locked
 code-intel lint hardcoded-paths
 ```
 
-Four public negative tests and four real-upstream conformance tests cover unavailable providers, paths/artifact containment, actual Rust/TypeScript edges/source, duplicate definitions/truncation, index/sync add-change-delete transitions, stale-read refusal, option-shaped query strings and forced ignored-source rejection. Later branch evidence and existing admission/native-CodeNexus contract checks are tracked in issue #429.
+Four public negative tests and six real-upstream conformance tests cover unavailable providers, paths/artifact containment, actual Rust/TypeScript edges/source, duplicate definitions/truncation, index/sync add-change-delete transitions, stale-read refusal, option-shaped query strings and forced ignored-source rejection. Later branch evidence and existing admission/native-CodeNexus contract checks are tracked in issue #429.
 
 The downloaded CI Windows executable was smoke-run locally without Cargo compilation:
 

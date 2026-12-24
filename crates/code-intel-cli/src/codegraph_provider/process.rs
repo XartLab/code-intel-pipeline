@@ -42,6 +42,13 @@ fn run_bounded(command: Command, label: &str) -> Result<Output, Failure> {
     })
 }
 
+/// Upstream's own launcher flags for its bundled Node.
+const NODE_FLAGS: [&str; 3] = [
+    "--liftoff-only",
+    "--disable-warning=ExperimentalWarning",
+    "--max-semi-space-size=16",
+];
+
 pub(super) struct Engine {
     executable: PathBuf,
     command: PathBuf,
@@ -59,7 +66,7 @@ impl Engine {
                 if !path.is_file() { return Err(Failure::unavailable(format!("CodeGraph executable unavailable: {}", path.display()))); }
                 path
             }
-            None => super::tool_path::locate("codegraph", None).ok_or_else(|| Failure::unavailable("CodeGraph is not installed on absolute PATH; install official CodeGraph >=1.6.2"))?,
+            None => super::tool_path::locate("codegraph", None).ok_or_else(|| Failure::unavailable("CodeGraph is not installed on absolute PATH; install official CodeGraph >=1.6.7"))?,
         };
         let executable = fs::canonicalize(executable)
             .map_err(|e| Failure::io(format!("resolve CodeGraph executable: {e}")))?;
@@ -169,14 +176,7 @@ impl Engine {
                     "unrecognized CodeGraph Windows command shim",
                 ));
             }
-            (
-                node.clone(),
-                vec![
-                    "--liftoff-only".into(),
-                    "--disable-warning=ExperimentalWarning".into(),
-                    argument_path(&cli).into_owned(),
-                ],
-            )
+            (node.clone(), node_prefix(argument_path(&cli).into_owned()))
         } else if executable
             .file_name()
             .is_some_and(|name| name == "npm-shim.js")
@@ -185,11 +185,9 @@ impl Engine {
             let (node, entry) = sdk.as_ref().unwrap();
             (
                 node.clone(),
-                vec![
-                    "--liftoff-only".into(),
-                    "--disable-warning=ExperimentalWarning".into(),
+                node_prefix(
                     argument_path(&entry.parent().unwrap().join("bin/codegraph.js")).into_owned(),
-                ],
+                ),
             )
         } else {
             (executable.clone(), Vec::new())
@@ -240,11 +238,11 @@ impl Engine {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| Failure::contract("malformed CodeGraph semantic version"))?;
         if parts.len() != 3
-            || parts.as_slice() < [1, 6, 2].as_slice()
-            || (parts.as_slice() == [1, 6, 2].as_slice() && version.contains('-'))
+            || parts.as_slice() < [1, 6, 7].as_slice()
+            || (parts.as_slice() == [1, 6, 7].as_slice() && version.contains('-'))
         {
             return Err(Failure::contract(format!(
-                "CodeGraph version {version} is below supported stable floor 1.6.2 or malformed"
+                "CodeGraph version {version} is below supported stable floor 1.6.7 or malformed"
             )));
         }
         engine.identity = json!({"id":"codegraph.cli","implementation":{"id":"colbymchenry/codegraph","version":version,"digest":digest},"executable":engine.executable,"launcher":engine.command,"identityFiles":digests,"digestScope":"launcher/runtime/entry/package identity; not a claim of all transitive dependency bytes"});
@@ -283,19 +281,40 @@ impl Engine {
         let (node, entry) = self.sdk.as_ref().ok_or_else(|| Failure::contract("initial index needs the official installed SDK bundle; initialize externally without hooks or install the official bundled distribution"))?;
         // Fixed transport glue only: upstream owns extraction, indexing and
         // writer locking. No query/path interpolation in JavaScript source.
-        const SCRIPT: &str = "(async()=>{const entry=process.argv[1],repo=process.argv[2];const path=require('node:path');const locks=require(path.join(path.dirname(entry),'mcp/writer-lock.js'));const lock=locks.tryAcquireWriterLock(repo,'index');if(lock.kind==='taken')throw new Error(locks.writerLockHeldMessage(lock.existing,lock.pidPath));let graph;try{const CG=require(entry).default;graph=await CG.init(repo,{index:false});const result=await graph.indexAll();console.log(JSON.stringify(result));}finally{if(graph)graph.destroy();locks.releaseWriterLock(repo);}})().catch(e=>{console.error(e&&e.stack||String(e));process.exitCode=1;});";
+        const SCRIPT: &str = "(async()=>{const entry=process.argv[1],repo=process.argv[2];const path=require('node:path');const locks=require(path.join(path.dirname(entry),'mcp/writer-lock.js'));const lock=locks.tryAcquireWriterLock(repo,'index');if(lock.kind==='taken')throw new Error(locks.writerLockHeldMessage(lock.existing,lock.pidPath));let graph;try{const CG=require(entry).default;graph=await CG.init(repo,{index:false});const result=await graph.indexAll();console.log(JSON.stringify(result));if(!result.success)throw new Error('CodeGraph initial index reported failure');}finally{if(graph)graph.destroy();locks.releaseWriterLock(repo);}})().catch(e=>{console.error(e&&e.stack||String(e));process.exitCode=1;});";
         let mut command = self.command(repo, node);
         command
-            .args([
-                "--liftoff-only",
-                "--disable-warning=ExperimentalWarning",
-                "-e",
-                SCRIPT,
-                "--",
-            ])
+            .args(NODE_FLAGS)
+            .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
         run_bounded(command, "launch CodeGraph SDK initialization")
+    }
+
+    /// Upstream's own account of the index it just wrote. A failed or
+    /// interrupted run can still exit 0, and `sync` only warns when an older
+    /// engine extracted the rows, so neither may reach a binding unchecked.
+    /// Returns notes on gaps that leave the index usable but incomplete.
+    pub fn check_written_index(&self, repo: &Path, sync: bool) -> Result<Vec<String>, Failure> {
+        let args = [
+            "status".into(),
+            "--json".into(),
+            "--".into(),
+            argument_path(repo).into_owned(),
+        ];
+        let output = self.invoke(repo, &args)?;
+        if !output.status.success() {
+            return Err(Failure::process("CodeGraph index status failed", &output));
+        }
+        let text = std::str::from_utf8(&output.stdout).map_err(|error| {
+            Failure::contract(format!("CodeGraph status is not UTF-8: {error}"))
+        })?;
+        crate::capability::reject_duplicate_json_keys_within(text, 64 * 1024 * 1024)
+            .map_err(Failure::contract)?;
+        let status: Value = serde_json::from_str(text).map_err(|error| {
+            Failure::contract(format!("CodeGraph status is malformed: {error}"))
+        })?;
+        index_health(&status["index"], sync)
     }
 
     pub fn indexed_files(&self, repo: &Path) -> Result<Value, Failure> {
@@ -303,13 +322,8 @@ impl Engine {
         const SCRIPT: &str = "(async()=>{const CG=require(process.argv[1]).default;const graph=await CG.open(process.argv[2],{readOnly:true});try{console.log(JSON.stringify(graph.getFiles()));}finally{graph.destroy();}})().catch(e=>{console.error(e&&e.stack||String(e));process.exitCode=1;});";
         let mut command = self.command(repo, node);
         command
-            .args([
-                "--liftoff-only",
-                "--disable-warning=ExperimentalWarning",
-                "-e",
-                SCRIPT,
-                "--",
-            ])
+            .args(NODE_FLAGS)
+            .args(["-e", SCRIPT, "--"])
             .arg(argument_path(entry).as_ref())
             .arg(argument_path(repo).as_ref());
         let output = run_bounded(command, "read CodeGraph SDK indexed inventory")?;
@@ -328,6 +342,56 @@ impl Engine {
             Failure::contract(format!("CodeGraph indexed inventory is malformed: {error}"))
         })
     }
+}
+
+fn index_health(index: &Value, sync: bool) -> Result<Vec<String>, Failure> {
+    let state = index["state"].as_str().unwrap_or("unknown");
+    if !matches!(state, "complete" | "partial") {
+        return Err(Failure::contract(format!(
+            "CodeGraph reports index state {state}; no binding was published, run explicit index"
+        )));
+    }
+    if sync && index["reindexRecommended"] != false {
+        return Err(Failure::contract(
+            "CodeGraph cannot bring this index up to date by sync; no binding was published, run explicit index",
+        ));
+    }
+    let mut notes = Vec::new();
+    if state == "partial" {
+        notes.push("CodeGraph dropped some discovered files from this index; run explicit index again to retry them.".into());
+    }
+    for (field, meaning) in [
+        (
+            "pendingRefs",
+            "references are unresolved, so some edges are missing",
+        ),
+        (
+            "filesNeedingReindex",
+            "files are indexed without their symbols",
+        ),
+        (
+            "filesWithParseErrors",
+            "files failed to parse and have no symbols",
+        ),
+        (
+            "filesOverSizeLimit",
+            "files exceed the upstream size limit and are not parsed",
+        ),
+    ] {
+        let count = index[field]
+            .as_u64()
+            .ok_or_else(|| Failure::contract(format!("CodeGraph status lacks index.{field}")))?;
+        if count > 0 {
+            notes.push(format!("{count} {meaning}."));
+        }
+    }
+    Ok(notes)
+}
+
+fn node_prefix(cli: String) -> Vec<String> {
+    let mut prefix: Vec<String> = NODE_FLAGS.iter().map(|flag| flag.to_string()).collect();
+    prefix.push(cli);
+    prefix
 }
 
 // Keep canonical/verbatim paths for Rust identity and containment checks.
@@ -390,4 +454,43 @@ pub(super) fn hash_file(path: &Path) -> Result<String, Failure> {
         ));
     }
     Ok(digest.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::index_health;
+    use serde_json::{json, Value};
+
+    fn index(state: Value, reindex: bool) -> Value {
+        json!({"state":state,"reindexRecommended":reindex,"pendingRefs":0,"filesNeedingReindex":0,"filesWithParseErrors":0,"filesOverSizeLimit":0})
+    }
+
+    fn notes(index: &Value, sync: bool) -> Option<Vec<String>> {
+        index_health(index, sync).ok()
+    }
+
+    #[test]
+    fn failed_or_interrupted_indexes_are_refused() {
+        for state in [json!("failed"), json!("indexing"), json!(null)] {
+            assert!(notes(&index(state, false), false).is_none());
+        }
+        assert_eq!(notes(&index(json!("complete"), false), false), Some(vec![]));
+    }
+
+    #[test]
+    fn sync_refuses_an_index_that_needs_a_rebuild() {
+        let stale = index(json!("complete"), true);
+        assert!(notes(&stale, true).is_none());
+        // A full index of a repository without source has no extraction version.
+        assert_eq!(notes(&stale, false), Some(vec![]));
+    }
+
+    #[test]
+    fn gaps_are_reported_without_refusing_the_index() {
+        let mut gaps = index(json!("partial"), false);
+        gaps["filesOverSizeLimit"] = json!(2);
+        assert_eq!(notes(&gaps, true).unwrap().len(), 2);
+        gaps.as_object_mut().unwrap().remove("pendingRefs");
+        assert!(notes(&gaps, true).is_none());
+    }
 }
