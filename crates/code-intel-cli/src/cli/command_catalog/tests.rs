@@ -417,6 +417,12 @@ fn observable_contracts_pin_exact_schemas_composites_and_exit_sets() {
         raw("lint", Some("hardcoded-paths")).exit_contract.codes(),
         &[0, 1, 74]
     );
+    for check in ["secret-guard", "release-tag", "verify-inventory"] {
+        assert_eq!(
+            raw("ci", Some(check)).exit_contract.codes(),
+            &[0, 1, 64, 74]
+        );
+    }
     assert_eq!(legacy("help").exit_contract.codes(), &[0, 1]);
 
     // Every exit `edit apply` declares has to answer on stdout, including the

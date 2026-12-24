@@ -136,6 +136,51 @@ pub(super) const COMMAND_ROUTES: &[CommandRoute] = &[
             "retire only after typed administration parity and release-package verification"
         ),
     },
+    raw_route! {
+        command: "ci",
+        subcommand: Some("secret-guard"),
+        argument_offset: 2,
+        id: CompatibilityRoute::CiSecretGuard,
+        contract: command_contract!(
+            Internal,
+            ProviderAdmin,
+            Administrative,
+            &[CommandEffect::RepoRead, CommandEffect::ProcessSpawn],
+            stdout!("text-format:ci-check.v1"),
+            exits!(0, 1, 64, 74),
+            "retire only after the release gate no longer runs this check"
+        ),
+    },
+    raw_route! {
+        command: "ci",
+        subcommand: Some("release-tag"),
+        argument_offset: 2,
+        id: CompatibilityRoute::CiReleaseTag,
+        contract: command_contract!(
+            Internal,
+            ProviderAdmin,
+            Administrative,
+            &[CommandEffect::RepoRead, CommandEffect::ProcessSpawn],
+            stdout!("text-format:ci-check.v1"),
+            exits!(0, 1, 64, 74),
+            "retire only after the release gate no longer runs this check"
+        ),
+    },
+    raw_route! {
+        command: "ci",
+        subcommand: Some("verify-inventory"),
+        argument_offset: 2,
+        id: CompatibilityRoute::CiVerifyInventory,
+        contract: command_contract!(
+            Internal,
+            ProviderAdmin,
+            Administrative,
+            &[CommandEffect::RepoRead],
+            stdout!("text-format:ci-check.v1"),
+            exits!(0, 1, 64, 74),
+            "retire only after the release gate no longer runs this check"
+        ),
+    },
     CommandRoute::Raw(provider_routes::REPOWISE_ADAPT),
     CommandRoute::Raw(provider_routes::SENTRUX_ADAPT),
     CommandRoute::Raw(provider_routes::SESSION_ADAPT),

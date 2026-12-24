@@ -1121,6 +1121,9 @@ Commands:
   provider file-boundary --request <request.json> --out <result.json>
   provider runtime-ci-evidence --artifact-root <directory> --request <request.json> --out <summary.json>
   lint hardcoded-paths [<repo-path>] [--json]
+  ci secret-guard [--repo <path>]
+  ci release-tag --tag <vX.Y.Z[-pre]> [--repo <path>]
+  ci verify-inventory --tag <tag> [--dir <dist>] [--commit <sha>]
   route|routes [--action List|Plan|Validate] [--provider repowise] [--operation <name>] [--repo <path>] [--json]
   sentrux <dsm|scan|health|check|gate|check_rules|gate_save|hotspots> <path> [--no-ratchet]
   sentrux capabilities [<path>] [--json] (read-only capability matrix audit)
