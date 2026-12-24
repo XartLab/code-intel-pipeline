@@ -249,7 +249,32 @@ fn blast_radius(context: &ServeContext, arguments: &Value) -> Result<Value, Proj
         change_impact::execute_stale_advisory(request, &evidence)
     }
     .map_err(ProjectError::from)?;
-    Ok(result.into_value())
+    Ok(served_impact(result.into_value()))
+}
+
+/// The impact record as an agent reads it. The CLI's record also embeds the
+/// raw Sentrux payloads, dependency matrix included, and the artifact refs
+/// behind them, which outgrow a model's context (#585).
+pub(super) fn served_impact(mut result: Value) -> Value {
+    result["schema"] = json!("code-intel-mcp-change-impact.v1");
+    if let Some(fields) = result.as_object_mut() {
+        // `freshness` carries both snapshot identities.
+        for repeated in [
+            "evidenceRefs",
+            "sentruxEvidenceRefs",
+            "currentSnapshotIdentity",
+            "recordedSnapshotIdentity",
+            "snapshotIdentity",
+        ] {
+            fields.remove(repeated);
+        }
+    }
+    for signal in ["testGap", "dsm", "whatIf"] {
+        if let Some(fields) = result["testSelection"]["sentruxSignals"][signal].as_object_mut() {
+            fields.remove("structuredData");
+        }
+    }
+    result
 }
 
 fn structural_edit(context: &ServeContext, arguments: &Value) -> Result<Value, ProjectError> {
