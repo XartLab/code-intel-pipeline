@@ -229,6 +229,8 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
     let completed = now()?.max(started);
     if request.writes_index() {
         let indexed_database = storage::database_identity(&cache)?;
+        let notes = engine.check_written_index(&repo, request.operation == "sync")?;
+        result["diagnostics"] = json!(notes);
         let indexed_files = engine.indexed_files(&repo)?;
         scope::validate_indexed_files(&repo, &inventory, &indexed_files)?;
         lease.verify_after(&repo).map_err(Failure::contract)?;
@@ -280,9 +282,12 @@ fn execute(request: &Request, result: &mut Value) -> Result<(), Failure> {
     }
     let provenance = json!({"collectionId":format!("codegraph-{identity}-{started}-{completed}-{}",std::process::id()),
         "command":serde_json::to_string(&engine.invocation(&args)).map_err(|e| Failure::contract(e.to_string()))?,"startedAt":started,"completedAt":completed});
-    let uncertainty = json!(["Upstream language support is finite; unsupported source is not complete evidence.",
+    let mut uncertainty = json!(["Upstream language support is finite; unsupported source is not complete evidence.",
         "Static relationships, dynamic dispatch, confidence/provenance and upstream truncation remain partial; absence is not proof.",
         "Affected tests are candidates, not an authoritative test selection or delivery gate."]);
+    if request.operation == "affected" && !request.cross_tier {
+        uncertainty.as_array_mut().unwrap().push(json!("Dependents reached only across a process boundary (HTTP client to route, job to consumer, event to handler) were skipped; pass --cross-tier to follow them."));
+    }
     let payload = json!({"schema":"code-intel-evidence-payload.v1","data":{"codegraph":{"schema":"code-intel-codegraph-observation.v1",
         "operation":request.operation,"repository":repo,"scope":["."],"snapshot":snapshot,"provider":engine.identity,
         "authority":"advisory","completeness":"partial","uncertainty":uncertainty,"result":result["result"],"rawOutput":result["rawOutput"],"provenance":provenance}}});

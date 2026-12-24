@@ -362,9 +362,9 @@
       ],
       "upstream": {
         "repository": "https://github.com/colbymchenry/codegraph",
-        "reviewedRevision": "6560052a6f856855d3f71eee838fd66ccfa4285d",
-        "reviewedVersion": "1.6.2",
-        "minimumVersion": "1.6.2",
+        "reviewedRevision": "1dd70eb2f9987e2110f8962557f467f6107a94ae",
+        "reviewedVersion": "1.6.7",
+        "minimumVersion": "1.6.7",
         "license": "MIT"
       },
       "extensionPoint": "Explicit, optional CodeGraph provider for the code/Git perception layer. Rust owns scope, snapshot binding, artifacts, admission and failure semantics; CodeGraph retains parsing, resolution, storage and ranking. No shared SQLite or codenexus.full impersonation. Partial semantic coverage remains advisory/unknown and cannot replace native evidence or authoritative gates."

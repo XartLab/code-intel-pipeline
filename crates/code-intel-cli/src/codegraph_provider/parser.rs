@@ -11,6 +11,7 @@ pub(super) struct Request {
     pub file: Option<String>,
     pub limit: Option<u32>,
     pub depth: Option<u32>,
+    pub cross_tier: bool,
     pub artifact_root: Option<PathBuf>,
 }
 
@@ -26,6 +27,7 @@ impl Request {
             file: None,
             limit: None,
             depth: None,
+            cross_tier: false,
             artifact_root: None,
         };
         let mut seen = BTreeSet::new();
@@ -33,6 +35,15 @@ impl Request {
         let mut index = 1;
         while index < raw.len() {
             let flag = raw[index].as_str();
+            // The only flag without a value.
+            if flag == "--cross-tier" {
+                if request.cross_tier {
+                    return Err(Failure::usage("duplicate codegraph argument: --cross-tier"));
+                }
+                request.cross_tier = true;
+                index += 1;
+                continue;
+            }
             if !matches!(
                 flag,
                 "--repo"
@@ -94,6 +105,9 @@ impl Request {
         }
         if op == "affected" && request.changed.is_empty() {
             return Err(Failure::usage("affected requires at least one --changed"));
+        }
+        if op != "affected" && request.cross_tier {
+            return Err(Failure::usage(format!("{op} does not accept --cross-tier")));
         }
         if op != "affected" && !request.changed.is_empty() {
             return Err(Failure::usage(format!("{op} does not accept --changed")));
@@ -171,6 +185,9 @@ impl Request {
         }
         if let Some(depth) = self.depth {
             args.extend(["--depth".into(), depth.to_string()]);
+        }
+        if self.cross_tier {
+            args.push("--cross-tier".into());
         }
         args.push("--".into());
         if let Some(query) = &self.query {

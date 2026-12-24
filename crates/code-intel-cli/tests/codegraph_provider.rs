@@ -250,6 +250,12 @@ fn invalid_public_arguments_are_rejected_before_provider_launch() {
         ("impact", vec!["--query", "graph_leaf", "--depth", "-1"]),
         ("affected", vec![]),
         ("index", vec!["--changed", "leaf.ts"]),
+        ("query", vec!["--query", "graph_leaf", "--cross-tier"]),
+        ("affected", vec!["--cross-tier"]),
+        (
+            "affected",
+            vec!["--changed", "leaf.ts", "--cross-tier", "--cross-tier"],
+        ),
     ] {
         let value = envelope(project.absent(operation).args(&args).output().unwrap(), 64);
         assert_eq!(value["status"], "rejected", "{operation} {args:?}");
@@ -306,6 +312,7 @@ fn missing_provider_is_unavailable_not_an_empty_or_complete_graph() {
         ("callees", vec!["--query", "graph_caller"]),
         ("impact", vec!["--query", "graph_leaf"]),
         ("affected", vec!["--changed", "leaf.ts"]),
+        ("affected", vec!["--cross-tier", "--changed", "leaf.ts"]),
         ("files", vec![]),
     ] {
         let value = envelope(project.absent(operation).args(&args).output().unwrap(), 69);
@@ -342,7 +349,7 @@ fn artifact_root_cannot_self_index_even_through_parent_components() {
 }
 
 #[test]
-#[ignore = "requires official CodeGraph >=1.6.2 on PATH; CI installs and runs --ignored"]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
 fn real_upstream_edges_source_and_add_change_delete_sync_are_snapshot_bound() {
     let project = Project::new();
     let index = project.run("index", &[], 0);
@@ -519,7 +526,7 @@ fn real_upstream_edges_source_and_add_change_delete_sync_are_snapshot_bound() {
 }
 
 #[test]
-#[ignore = "requires official CodeGraph >=1.6.2 on PATH; CI installs and runs --ignored"]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
 fn real_upstream_duplicate_definitions_and_truncation_remain_explicit() {
     let project = Project::new();
     project.run("index", &[], 0);
@@ -565,7 +572,7 @@ fn real_upstream_duplicate_definitions_and_truncation_remain_explicit() {
 }
 
 #[test]
-#[ignore = "requires official CodeGraph >=1.6.2 on PATH; CI installs and runs --ignored"]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
 fn real_upstream_queries_do_not_index_unbound_sources_or_inject_flags() {
     let project = Project::new();
     let unbound = project.run("query", &["--query", "graph_leaf"], 65);
@@ -613,7 +620,7 @@ fn real_upstream_queries_do_not_index_unbound_sources_or_inject_flags() {
 }
 
 #[test]
-#[ignore = "requires official CodeGraph >=1.6.2 on PATH; CI installs and runs --ignored"]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
 fn real_upstream_forced_ignored_sources_cannot_be_bound_or_read_as_snapshot_evidence() {
     let project = Project::new();
     let ignore = b"ignored.ts\n";
@@ -660,4 +667,78 @@ fn real_upstream_forced_ignored_sources_cannot_be_bound_or_read_as_snapshot_evid
         allowed_config
     );
     assert_eq!(fs::read(project.repo.join("ignored.ts")).unwrap(), source);
+}
+
+#[test]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
+fn real_upstream_affected_crosses_process_boundaries_only_on_request() {
+    let project = Project::new();
+    for directory in ["server", "client"] {
+        fs::create_dir_all(project.repo.join(directory)).unwrap();
+    }
+    for (file, source) in [
+        (
+            "package.json",
+            "{\"name\":\"shop\",\"dependencies\":{\"express\":\"^4.0.0\"}}\n",
+        ),
+        (
+            "server/routes.js",
+            "const app = require('express')()\nfunction listItems (req, res) { res.json([]) }\napp.get('/api/items', listItems)\nmodule.exports = { listItems }\n",
+        ),
+        (
+            "server/routes.test.js",
+            "const { listItems } = require('./routes')\ntest('lists items', () => listItems({}, { json () {} }))\n",
+        ),
+        (
+            "client/api.js",
+            "export async function loadItems () { return fetch('/api/items') }\n",
+        ),
+        (
+            "client/api.test.js",
+            "import { loadItems } from './api'\ntest('loads items', () => loadItems())\n",
+        ),
+    ] {
+        fs::write(project.repo.join(file), source).unwrap();
+    }
+    project.run("index", &[], 0);
+    let default = project.run("affected", &["--changed", "server/routes.js"], 0);
+    assert_observation(&default);
+    assert_eq!(
+        default["result"]["affectedTests"],
+        json!(["server/routes.test.js"])
+    );
+    assert!(default["uncertainty"].to_string().contains("--cross-tier"));
+    let crossed = project.run(
+        "affected",
+        &["--changed", "server/routes.js", "--cross-tier"],
+        0,
+    );
+    assert_observation(&crossed);
+    let tests = crossed["result"]["affectedTests"].as_array().unwrap();
+    for file in ["client/api.test.js", "server/routes.test.js"] {
+        assert!(tests.iter().any(|test| test == file), "{crossed:#}");
+    }
+    assert!(!crossed["uncertainty"].to_string().contains("--cross-tier"));
+}
+
+#[test]
+#[ignore = "requires official CodeGraph >=1.6.7 on PATH; CI installs and runs --ignored"]
+fn real_upstream_index_bound_by_another_engine_version_must_be_rebuilt() {
+    let project = Project::new();
+    project.run("index", &[], 0);
+    let path = project.repo.join(".codegraph/code-intel-snapshot.json");
+    let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    marker["provider"]["implementation"]["version"] = json!("1.6.2");
+    fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    let query = project.run("query", &["--query", "graph_leaf"], 65);
+    assert_eq!(query["cache"]["binding"], "stale");
+    assert_eq!(query["cache"]["usable"], false);
+    let sync = project.run("sync", &[], 65);
+    assert!(sync["diagnostics"].to_string().contains("explicit index"));
+    project.run("index", &[], 0);
+    assert!(query_has(
+        &project.query("graph_leaf"),
+        "graph_leaf",
+        "leaf.ts"
+    ));
 }
