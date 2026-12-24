@@ -246,6 +246,12 @@ def install_package(args: argparse.Namespace) -> None:
     missing = [path for path in required if f"{RELEASE_DIR}/{path}" not in names]
     if missing:
         fail(f"release package is missing required files: {missing}")
+    # A local ZIP skips attestation, so nothing else here would notice that the
+    # bootstrap asks for another repository's signature (#575).
+    script = (ROOT / "skills/code-intel-pipeline/scripts/bootstrap.py").read_text(encoding="utf-8")
+    signer = os.environ.get("GITHUB_REPOSITORY")
+    if signer and f'REPOSITORY = "{signer}"' not in script:
+        fail(f"bootstrap.py must verify attestations against {signer}, which signs the releases")
     install_root = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / f"code-intel-install-{args.tag}"
     completed = check(
         [

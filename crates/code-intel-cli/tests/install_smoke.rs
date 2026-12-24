@@ -370,6 +370,13 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
     for copy in 0..40 {
         copy_tree(&authority, &artifacts.join(format!("other-{copy}")));
     }
+    // Trailing bytes stand in for an older version. Only Windows locks a
+    // running program, and only Windows still runs a binary changed this way.
+    if cfg!(windows) {
+        let mut older = fs::read(&installed).expect("read installed binary");
+        older.extend(b"older version");
+        fs::write(&installed, older).expect("age the installed binary");
+    }
     let started = std::time::Instant::now();
     let mut server = Command::new(&installed)
         .args(["serve", "--mcp"])
@@ -400,6 +407,22 @@ fn installed_copy_completes_a_first_run_without_code_intel_home() {
     println!(
         "initialize {waited:?}, get_code_context {:?}",
         started.elapsed()
+    );
+
+    let (code, stdout, stderr) = run(
+        &release_bin.join(exe),
+        &[
+            "setup",
+            "--no-modify-path",
+            "--no-skills",
+            "--no-mcp",
+            "--skip-doctor",
+        ],
+    );
+    assert_eq!(code, Some(0), "upgrade while in use:\n{stdout}\n{stderr}");
+    assert!(
+        fs::read(&installed).unwrap() == fs::read(release_bin.join(exe)).unwrap(),
+        "the running binary was not replaced"
     );
     drop(stdin);
     server.wait().expect("server exits with its client");
