@@ -128,6 +128,22 @@ fn installed_engine_is_indexed_by_a_default_run_and_leaves_git_status_clean() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&status.stdout), "");
 
+    // A first run creates the cache after its snapshot; its own result must
+    // still be current when it finishes (issue #579).
+    fs::remove_dir_all(project.repo.join(".codegraph")).unwrap();
+    assert_eq!(default_run(""), exit);
+    assert!(project.repo.join(".codegraph/.gitignore").is_file());
+    let query = common::cli_in(&project.root)
+        .arg("query")
+        .arg(&project.repo)
+        .args(["--kind", "evidence", "--json"])
+        .env("CODE_INTEL_ARTIFACT_ROOT", &project.artifacts)
+        .output()
+        .unwrap();
+    let query = String::from_utf8_lossy(&query.stdout).into_owned();
+    let query: Value = serde_json::from_str(&query).unwrap_or_else(|_| panic!("{query}"));
+    assert_eq!(query["freshness"]["status"], "current", "{query:#}");
+
     // A stale index is refused with the one command that updates it.
     fs::write(
         project.repo.join("leaf.ts"),

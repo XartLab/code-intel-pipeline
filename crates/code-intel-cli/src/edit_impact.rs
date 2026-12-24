@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::capability_inventory::native_code_evidence;
-use crate::impact_graph::{impacted_files, reverse_import_graph, select_tests, test_commands};
+use crate::impact_graph::{impacted_files, reverse_import_graph, test_commands};
+use crate::test_selection;
 
 #[path = "hardened_git.rs"]
 mod hardened_git;
@@ -162,11 +163,10 @@ pub(crate) fn execute(cli: EditImpactRequest) -> Result<EditImpactResult, EditIm
     let (reverse, resolved, unresolved) =
         reverse_import_graph(&imports, &files).map_err(EditImpactError::Contract)?;
     let impacted = impacted_files(&cli.changed, &files, &reverse);
-    let tests = select_tests(&impacted, &cli.changed, &files);
-    let co_location_fallback =
-        !tests.is_empty() && !tests.iter().any(|path| impacted.contains_key(path));
+    let selection = test_selection::select(&repo, &cli.changed, &files, &impacted);
+    let tests = selection.paths();
     let (commands, command_limitations) =
-        test_commands(&repo, &cli.changed, &tests, co_location_fallback);
+        test_commands(&repo, &cli.changed, &tests, !selection.reached_by_import());
 
     let changed_rows = cli
         .changed
@@ -192,7 +192,13 @@ pub(crate) fn execute(cli: EditImpactRequest) -> Result<EditImpactResult, EditIm
         json!("Dynamic imports, generated code, reflection, build-system edges, and external packages may be unresolved."),
         json!("Test commands are candidates only and are never executed by this command."),
     ];
-    limitations.extend(command_limitations.into_iter().map(Value::String));
+    limitations.extend(
+        selection
+            .limitations()
+            .into_iter()
+            .chain(command_limitations)
+            .map(Value::String),
+    );
     if !unreadable.is_empty() {
         limitations.push(json!(format!(
             "{} file(s) could not be read and contribute no edges.",
@@ -219,9 +225,10 @@ pub(crate) fn execute(cli: EditImpactRequest) -> Result<EditImpactResult, EditIm
             "testSelection":{
                 "status":if tests.is_empty() { "none" } else { "candidates" },
                 "files":tests,
+                "evidence":selection.evidence(),
                 "commands":commands,
                 "advisoryOnly":true,
-                "rationale":"Select impacted test files reachable through the working-tree reverse import graph; use same-module test co-location only as a fallback.",
+                "rationale":test_selection::RATIONALE,
             },
             // Named rather than inferred from an empty result: an agent that
             // cannot tell "no impact" from "this language is not modelled" learns

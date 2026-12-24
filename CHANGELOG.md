@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **推荐测试改为按关联程度排序**（[#580](https://github.com/XartLab/code-intel-pipeline/issues/580)）：`get_change_impact` 和 `edit impact` 最多推荐 10 个测试文件，依据是 git 历史里常一起改、有导入关系、名字对应或在测试里提到，并在 `testSelection.evidence` 里写明每个的依据；没有依据时不推荐，也不再列出整个目录。
+
+### Fixed
+
+- **多个工作树跑过分析后，主仓库也能分析**（[#578](https://github.com/XartLab/code-intel-pipeline/issues/578)）：按目录名选用记录，不再报 `ambiguous repository key`。
+- **装了 CodeGraph 时，第一次分析的结论不再立刻过期**（[#579](https://github.com/XartLab/code-intel-pipeline/issues/579)）：我们自己写的 `.codegraph/.gitignore` 不再算作代码改动。
+
 ## [0.7.2-beta.8.1] — 2026-12-24
 
 `get_code_context` answers right after installation, with nothing to download or index.

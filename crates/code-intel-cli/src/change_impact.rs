@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 
 use crate::committed_evidence::{self, CommittedEvidence, EvidenceError};
-use crate::impact_graph::{impacted_files, reverse_import_graph, select_tests, test_commands};
+use crate::impact_graph::{impacted_files, reverse_import_graph, test_commands};
+use crate::test_selection;
 #[path = "sentrux_gate_policy.rs"]
 mod sentrux_gate_policy;
 
@@ -273,14 +274,13 @@ fn build_result(
     let (reverse, resolved_edges, unresolved_edges) =
         reverse_import_graph(imports, &file_paths).map_err(ImpactError::Contract)?;
     let impacted = impacted_files(&cli.changed, &file_paths, &reverse);
-    let test_files = select_tests(&impacted, &cli.changed, &file_paths);
-    let co_location_fallback =
-        !test_files.is_empty() && !test_files.iter().any(|path| impacted.contains_key(path));
+    let selection = test_selection::select(&cli.repo_path, &cli.changed, &file_paths, &impacted);
+    let test_files = selection.paths();
     let (commands, command_limitations) = test_commands(
         &cli.repo_path,
         &cli.changed,
         &test_files,
-        co_location_fallback,
+        !selection.reached_by_import(),
     );
     let changed = cli
         .changed
@@ -321,9 +321,10 @@ fn build_result(
         "testSelection":{
             "status":if test_files.is_empty() { "none" } else { "candidates" },
             "files":test_files,
+            "evidence":selection.evidence(),
             "commands":commands,
             "advisoryOnly":true,
-            "rationale":"Select impacted test files reachable through the verified snapshot's reverse import graph; use same-module test co-location only as a fallback.",
+            "rationale":test_selection::RATIONALE,
             "sentruxSignals":sentrux_signals,
         },
         "limitations":[
@@ -335,7 +336,13 @@ fn build_result(
     result["limitations"]
         .as_array_mut()
         .expect("constructed limitations array")
-        .extend(command_limitations.into_iter().map(Value::String));
+        .extend(
+            selection
+                .limitations()
+                .into_iter()
+                .chain(command_limitations)
+                .map(Value::String),
+        );
     if let Some((recorded, current)) = stale_identities {
         result["recordedSnapshotIdentity"] = recorded;
         result["currentSnapshotIdentity"] = current;

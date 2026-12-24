@@ -108,7 +108,7 @@
     { "path": "crates/code-intel-cli/src/cli/command_catalog/routes/provider_routes.rs", "description": "Public optional-provider route alongside existing provider contracts" },
     { "path": "crates/code-intel-cli/src/mcp_serve/handlers.rs", "description": "Repository-pinned get_code_context query handler; cannot request writes or redirect repository" },
     { "path": "crates/code-intel-cli/src/mcp_serve/tools.rs", "description": "Closed source-read-only get_code_context descriptor with explicit local-artifact effects" },
-    { "path": "crates/code-intel-cli/tests/codegraph_install.rs", "description": "Real download, first index, stale refusal and recovery through MCP", "sha256": "563f75901bccbc140b1ee7a533992e780055ae40ab452da9cb2e896ca6d5c73f" },
+    { "path": "crates/code-intel-cli/tests/codegraph_install.rs", "description": "Real download, first index, stale refusal and recovery through MCP", "sha256": "f1aae0e8c33ef25666b33beaf562f658e63b6741da85e6d9c57383b60ae7ba9c" },
     { "path": "crates/code-intel-cli/tests/codegraph_provider.rs", "description": "Public failures and real upstream source/edge/staleness/scope transition conformance", "sha256": "1510cd5840154c06a9f27757fe22404275b5dd2ab4aa6189b8f152a1f3145a22" }
   ],
   "rollback": {

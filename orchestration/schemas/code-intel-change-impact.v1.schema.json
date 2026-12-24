@@ -97,6 +97,23 @@
         "commands": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "advisoryOnly": { "const": true },
         "rationale": { "type": "string", "minLength": 1 },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "basis"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "basis": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "enum": ["changed", "history", "import", "mention", "name"] },
+                "uniqueItems": true
+              }
+            }
+          }
+        },
         "sentruxSignals": {
           "type": "object",
           "additionalProperties": false,

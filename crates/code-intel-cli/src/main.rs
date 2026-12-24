@@ -86,6 +86,7 @@ mod snapshot;
 mod stable_artifact;
 mod staged_artifact;
 mod survival_scan;
+mod test_selection;
 #[cfg(test)]
 mod test_support;
 mod tool_effectiveness_benchmark;
