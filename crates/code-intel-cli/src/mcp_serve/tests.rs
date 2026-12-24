@@ -538,3 +538,54 @@ fn allocate_staging_path_differs_even_when_the_clock_repeats() {
         "allocator must stay unique even when the clock reading repeats"
     );
 }
+
+/// The raw Sentrux payloads grow with the repository, not with the change.
+#[test]
+fn served_impact_keeps_the_answer_and_drops_the_raw_payloads() {
+    let identity = "a".repeat(64);
+    let raw = json!({"status": "available", "structuredData": {"edges": vec!["x"; 1000]}});
+    let served = handlers::served_impact(json!({
+        "schema": "code-intel-change-impact.v1",
+        "snapshotIdentity": identity,
+        "recordedSnapshotIdentity": identity,
+        "currentSnapshotIdentity": identity,
+        "freshness": {"status": "stale-advisory", "recordedIdentity": identity},
+        "evidenceRefs": [raw],
+        "sentruxEvidenceRefs": [raw],
+        "sentruxEvidence": {"status": "advisory"},
+        "impact": {"files": [{"path": "src/a.rs"}]},
+        "testSelection": {
+            "files": ["tests/a.rs"],
+            "commands": ["cargo test --test a"],
+            "sentruxSignals": {
+                "status": "available",
+                "testGap": raw,
+                "dsm": raw,
+                "whatIf": raw,
+                "whatIfFailingScenarioCount": 1,
+                "candidateTestImpact": "retains_graph_candidates",
+                "limitations": ["repeated per signal"],
+            },
+        },
+        "limitations": ["heuristic"],
+    }));
+    assert_eq!(
+        served,
+        json!({
+            "schema": "code-intel-mcp-change-impact.v1",
+            "freshness": {"status": "stale-advisory", "recordedIdentity": identity},
+            "sentruxEvidence": {"status": "advisory"},
+            "impact": {"files": [{"path": "src/a.rs"}]},
+            "testSelection": {
+                "files": ["tests/a.rs"],
+                "commands": ["cargo test --test a"],
+                "sentruxSignals": {
+                    "status": "available",
+                    "whatIfFailingScenarioCount": 1,
+                    "candidateTestImpact": "retains_graph_candidates",
+                },
+            },
+            "limitations": ["heuristic"],
+        })
+    );
+}

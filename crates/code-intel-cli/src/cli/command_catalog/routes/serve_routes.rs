@@ -43,7 +43,7 @@ pub(super) const MCP: super::RawRoute = super::RawRoute {
                 "code-intel-mcp-structural-edit-plan.v1",
                 "code-intel-mcp-tool-error.v1",
                 "code-intel-evidence-query.v1",
-                "code-intel-change-impact.v1",
+                "code-intel-mcp-change-impact.v1",
             ],
         },
         exit_contract: super::ExitContract::Exact(&[0, 64, 74]),
