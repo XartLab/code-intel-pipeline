@@ -5,19 +5,25 @@
 //! are cut into overlapping windows and ranked with BM25 over word stems and
 //! whole identifiers. Defining an identifier the query names, or being a file
 //! it names, counts for more; a test counts for less than the code it tests.
-//! Nothing here decides a gate.
+//! The answer is text, not JSON: an agent pays for every escaped line break,
+//! and for as long as the answer stays in its context. Nothing here decides a
+//! gate.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use serde_json::{json, Value};
-
 use crate::{hardened_git, impact_graph};
 
 const WINDOW_LINES: usize = 60;
 const STRIDE_LINES: usize = 40;
-const MAX_MATCHES: usize = 10;
+/// Lines shown of the best passage, the second, and each one after that.
+const PASSAGE_LINES: [usize; 3] = [WINDOW_LINES, 40, 20];
+const MAX_PASSAGES: usize = 10;
+/// A long file the query names must not fill the answer by itself.
+const MAX_PASSAGES_PER_FILE: usize = 5;
+/// Files named after the passages, without their text.
+const MAX_MORE_FILES: usize = 5;
 const MAX_TEXT_CHARS: usize = 24_000;
 const MAX_LINE_CHARS: usize = 400;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -85,7 +91,7 @@ struct Window {
 }
 
 /// `Err` means the query itself has nothing to search for.
-pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
+pub(crate) fn search(repo: &Path, text: &str) -> Result<String, String> {
     let query = Query::parse(text).ok_or("query needs a word or an identifier")?;
     let (mut files, mut truncated) = source_files(repo);
     truncated |= files.len() > MAX_FILES;
@@ -102,17 +108,19 @@ pub(crate) fn search(repo: &Path, text: &str) -> Result<Value, String> {
             skipped += 1;
         }
     }
-    let matches = render(repo, &files, rank(&windows, query.width()));
-    Ok(json!({
-        "schema": "code-intel-code-search.v1",
-        "engine": "keyword",
-        "query": text,
-        "authority": "advisory",
-        "filesSearched": searched,
-        "filesSkipped": skipped,
-        "fileLimitReached": truncated,
-        "matches": matches,
-    }))
+    let (ranked, weights) = rank(&windows, query.width());
+    let mut answer = render(repo, &files, &query, &ranked, &weights);
+    if answer.is_empty() {
+        answer.push(format!(
+            "No match in {searched} source files ({skipped} skipped: not text, or over 1 MB)."
+        ));
+    }
+    if truncated {
+        answer.push(format!(
+            "Only the first {MAX_FILES} source files were searched."
+        ));
+    }
+    Ok(answer.join("\n\n"))
 }
 
 impl Query {
@@ -213,6 +221,20 @@ impl Query {
         }
     }
 
+    /// The weight of the different query words on each line.
+    fn line_scores(&self, lines: &[&str], weights: &[f64]) -> Vec<f64> {
+        lines
+            .iter()
+            .map(|line| {
+                let mut counts = vec![0; self.width()];
+                self.count(line, &mut counts);
+                self.count_identifiers(line, &mut counts[self.terms.len()..]);
+                let present = counts.iter().zip(weights).filter(|(count, _)| **count > 0);
+                present.map(|(_, weight)| weight).sum()
+            })
+            .collect()
+    }
+
     /// Counts whole identifiers. True when the line introduces one of them:
     /// `fn name`, `class Name`.
     fn count_identifiers(&self, line: &str, counts: &mut [u32]) -> bool {
@@ -239,8 +261,8 @@ impl Query {
     }
 }
 
-/// BM25, best first, keeping one window of any overlapping pair.
-fn rank(windows: &[Window], terms: usize) -> Vec<&Window> {
+/// Matching windows by BM25, best first, and what each query word weighs.
+fn rank(windows: &[Window], terms: usize) -> (Vec<&Window>, Vec<f64>) {
     let total = windows.len() as f64;
     let average = windows.iter().map(|w| f64::from(w.words)).sum::<f64>() / total.max(1.0);
     let weights = (0..terms)
@@ -276,57 +298,101 @@ fn rank(windows: &[Window], terms: usize) -> Vec<&Window> {
     scored.retain(|(score, _)| *score > 0.0);
     // The sort is stable, so equal scores keep path order.
     scored.sort_by(|left, right| right.0.total_cmp(&left.0));
-    let mut chosen: Vec<&Window> = Vec::new();
-    for (_, window) in scored {
-        let overlaps = chosen.iter().any(|other| {
-            other.file == window.file && other.start.abs_diff(window.start) < WINDOW_LINES
-        });
-        if !overlaps {
-            chosen.push(window);
-        }
-        if chosen.len() == MAX_MATCHES {
-            break;
-        }
-    }
-    chosen
+    let ranked = scored.into_iter().map(|(_, window)| window).collect();
+    (ranked, weights)
 }
 
-fn render(repo: &Path, files: &[String], chosen: Vec<&Window>) -> Vec<Value> {
-    let Ok(root) = fs::canonicalize(repo) else {
-        return Vec::new();
-    };
+/// The best passages, shorter as they rank lower, then more files by name.
+fn render(
+    repo: &Path,
+    files: &[String],
+    query: &Query,
+    ranked: &[&Window],
+    weights: &[f64],
+) -> Vec<String> {
+    let mut passages: Vec<&Window> = Vec::new();
+    let mut more: Vec<&Window> = Vec::new();
+    for window in ranked {
+        if passages.len() < MAX_PASSAGES {
+            let same_file = passages.iter().filter(|other| other.file == window.file);
+            let overlaps = same_file
+                .clone()
+                .any(|other| other.start.abs_diff(window.start) < WINDOW_LINES);
+            if !overlaps && same_file.count() < MAX_PASSAGES_PER_FILE {
+                passages.push(window);
+            }
+        } else if more.len() == MAX_MORE_FILES {
+            break;
+        } else if !passages
+            .iter()
+            .chain(&more)
+            .any(|other| other.file == window.file)
+        {
+            more.push(window);
+        }
+    }
+
     let mut budget = MAX_TEXT_CHARS;
-    let mut matches = Vec::new();
-    for window in chosen {
+    let mut answer = Vec::new();
+    let mut names = Vec::new();
+    for (rank, window) in passages.into_iter().enumerate() {
         let path = &files[window.file];
-        // A tracked path can lead out of the checkout through a linked directory.
-        let Some(content) = fs::canonicalize(repo.join(path))
-            .ok()
-            .filter(|resolved| resolved.starts_with(&root))
-            .and_then(|resolved| read_source(&resolved))
-        else {
+        let Some(content) = read_inside(repo, path) else {
             continue;
         };
         let lines = content
             .lines()
             .skip(window.start)
             .take(WINDOW_LINES)
-            .map(|line| line.chars().take(MAX_LINE_CHARS).collect::<String>())
             .collect::<Vec<_>>();
-        let text = lines.join("\n");
-        let size = text.chars().count();
+        let keep = PASSAGE_LINES[rank.min(PASSAGE_LINES.len() - 1)].min(lines.len());
+        let skip = densest(&query.line_scores(&lines, weights), keep);
+        let first = window.start + skip + 1;
+        let mut passage = format!("{path}:{first}-{}", first + keep - 1);
+        for line in &lines[skip..skip + keep] {
+            passage.push('\n');
+            passage.extend(line.trim_end().chars().take(MAX_LINE_CHARS));
+        }
+        let size = passage.chars().count();
         if size > budget {
+            names.push(format!("{path}:{first}"));
             continue;
         }
         budget -= size;
-        matches.push(json!({
-            "path": path,
-            "startLine": window.start + 1,
-            "endLine": window.start + lines.len(),
-            "text": text,
-        }));
+        answer.push(passage);
     }
-    matches
+    names.extend(
+        more.iter()
+            .map(|window| format!("{}:{}", files[window.file], window.start + 1)),
+    );
+    if !names.is_empty() {
+        answer.push(format!("More files, best first:\n{}", names.join("\n")));
+    }
+    answer
+}
+
+/// Where the `keep` neighbouring lines with the highest sum start. Moving the
+/// cut a little often changes nothing; the middle of the first such run keeps
+/// the matches off its edges.
+fn densest(scores: &[f64], keep: usize) -> usize {
+    let sums = scores
+        .windows(keep.max(1))
+        .map(|lines| lines.iter().sum::<f64>())
+        .collect::<Vec<_>>();
+    let best = sums.iter().copied().fold(0.0, f64::max);
+    let first = sums.iter().position(|sum| *sum == best).unwrap_or(0);
+    let run = sums.iter().skip(first).take_while(|sum| **sum == best);
+    first + run.count().saturating_sub(1) / 2
+}
+
+/// A tracked path can lead out of the checkout through a linked directory.
+fn read_inside(repo: &Path, path: &str) -> Option<String> {
+    let root = fs::canonicalize(repo).ok()?;
+    let resolved = fs::canonicalize(repo.join(path)).ok()?;
+    resolved
+        .starts_with(root)
+        .then(|| read_source(&resolved))
+        .flatten()
 }
 
 /// Tracked files plus new ones Git does not ignore; without Git, every source
