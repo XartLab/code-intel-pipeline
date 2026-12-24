@@ -543,7 +543,12 @@ fn allocate_staging_path_differs_even_when_the_clock_repeats() {
 #[test]
 fn served_impact_keeps_the_answer_and_drops_the_raw_payloads() {
     let identity = "a".repeat(64);
-    let raw = json!({"status": "available", "structuredData": {"edges": vec!["x"; 1000]}});
+    let raw = json!({
+        "status": "degraded",
+        "limitations": ["provider timed out"],
+        "structuredData": {"edges": vec!["x"; 1000]},
+    });
+    let summary = json!({"status": "degraded", "limitations": ["provider timed out"]});
     let served = handlers::served_impact(json!({
         "schema": "code-intel-change-impact.v1",
         "snapshotIdentity": identity,
@@ -564,7 +569,7 @@ fn served_impact_keeps_the_answer_and_drops_the_raw_payloads() {
                 "whatIf": raw,
                 "whatIfFailingScenarioCount": 1,
                 "candidateTestImpact": "retains_graph_candidates",
-                "limitations": ["repeated per signal"],
+                "limitations": ["provider timed out"],
             },
         },
         "limitations": ["heuristic"],
@@ -581,8 +586,12 @@ fn served_impact_keeps_the_answer_and_drops_the_raw_payloads() {
                 "commands": ["cargo test --test a"],
                 "sentruxSignals": {
                     "status": "available",
+                    "testGap": summary,
+                    "dsm": summary,
+                    "whatIf": summary,
                     "whatIfFailingScenarioCount": 1,
                     "candidateTestImpact": "retains_graph_candidates",
+                    "limitations": ["provider timed out"],
                 },
             },
             "limitations": ["heuristic"],

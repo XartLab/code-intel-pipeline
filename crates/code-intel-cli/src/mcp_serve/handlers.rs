@@ -254,7 +254,7 @@ fn blast_radius(context: &ServeContext, arguments: &Value) -> Result<Value, Proj
 
 /// The impact record as an agent reads it. The CLI's record also embeds the
 /// raw Sentrux payloads, dependency matrix included, and the artifact refs
-/// behind them: 2.7 million characters for one changed file here (#585).
+/// behind them, which outgrow a model's context (#585).
 pub(super) fn served_impact(mut result: Value) -> Value {
     result["schema"] = json!("code-intel-mcp-change-impact.v1");
     if let Some(fields) = result.as_object_mut() {
@@ -269,12 +269,11 @@ pub(super) fn served_impact(mut result: Value) -> Value {
             fields.remove(repeated);
         }
     }
-    let signals = &result["testSelection"]["sentruxSignals"];
-    result["testSelection"]["sentruxSignals"] = json!({
-        "status": signals["status"],
-        "candidateTestImpact": signals["candidateTestImpact"],
-        "whatIfFailingScenarioCount": signals["whatIfFailingScenarioCount"],
-    });
+    for signal in ["testGap", "dsm", "whatIf"] {
+        if let Some(fields) = result["testSelection"]["sentruxSignals"][signal].as_object_mut() {
+            fields.remove("structuredData");
+        }
+    }
     result
 }
 
