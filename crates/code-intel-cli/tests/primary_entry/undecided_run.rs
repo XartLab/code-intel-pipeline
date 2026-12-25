@@ -1,0 +1,76 @@
+use serde_json::{json, Value};
+
+use super::{commit_fixture, mcp_session};
+use crate::common;
+
+fn payload(response: &Value) -> Value {
+    serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+/// Issue #594: every normal run of a repository without a structural baseline
+/// ends undecided. Its import evidence still answers impact questions, and the
+/// refusals that remain must not ask for the same run again.
+#[test]
+fn a_run_without_a_baseline_answers_impact_and_names_the_way_out() {
+    let tree = common::TempDir::new("undecided-run");
+    let root = tree.path();
+    let repo = root.join("fixture-repo");
+    let artifacts = root.join("artifacts");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(&artifacts).unwrap();
+    std::fs::write(repo.join("src/lib.rs"), "pub fn fixture() {}\n").unwrap();
+    commit_fixture(&repo, "fixture");
+
+    let output = common::cli()
+        .arg("run")
+        .arg(&repo)
+        .args(["--mode", "normal", "--json"])
+        .env("CODE_INTEL_ARTIFACT_ROOT", &artifacts)
+        .output()
+        .unwrap();
+    let run: Value = serde_json::from_slice(&output.stdout).unwrap();
+    // Hosts without the full toolchain fail the doctor step instead.
+    if run["outcome"] == "domain_failed" && run["failureNode"] == "doctor" {
+        eprintln!("host toolchain is incomplete, so the run is not undecided: {run}");
+        return;
+    }
+    assert_eq!(run["outcome"], "domain_unknown", "{run}");
+    assert_eq!(output.status.code(), Some(20));
+
+    let call = |id: u64, tool: &str, arguments: Value| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+               "params":{"name":tool,"arguments":arguments}})
+    };
+    let answers = mcp_session(
+        &repo,
+        &artifacts,
+        &[
+            call(1, "get_change_impact", json!({"changed":["src/lib.rs"]})),
+            call(
+                2,
+                "get_change_impact",
+                json!({"changed":["src/lib.rs"],"requireCurrent":true}),
+            ),
+            call(3, "get_gate_verdict", json!({})),
+        ],
+    );
+
+    assert_eq!(answers[0]["result"]["isError"], false, "{}", answers[0]);
+    let impact = payload(&answers[0]);
+    assert_eq!(impact["runOutcome"], "domain_unknown", "{impact}");
+    assert_eq!(impact["changed"][0]["inInventory"], true, "{impact}");
+    assert!(
+        impact["limitations"].to_string().contains("undecided"),
+        "{impact}"
+    );
+
+    // Anything a gate could lean on still needs a decided run.
+    for refused in &answers[1..] {
+        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        let error = payload(refused)["error"].as_str().unwrap().to_string();
+        for step in ["--mode lite", "sentrux --operation save_baseline --repo"] {
+            assert!(error.contains(step), "{error}");
+        }
+        assert!(!error.contains("rerun:"), "{error}");
+    }
+}

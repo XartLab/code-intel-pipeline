@@ -28,6 +28,7 @@ use crate::project_context::{ProjectContext, ProjectError, ProjectSelector, Repo
 
 mod code_context;
 mod handlers;
+mod impact;
 mod tools;
 
 #[cfg(test)]
@@ -459,6 +460,9 @@ fn recovery(context: &ServeContext, error: &ProjectError) -> String {
     }
     if error.exit_code() == 64 || message.contains("; run: code-intel provider codegraph ") {
         return message.to_string();
+    }
+    if let Some(step) = handlers::missing_baseline_step(context, message) {
+        return format!("{message}; {step}");
     }
     format!("{message}; rerun: {}", handlers::rerun_command(context))
 }

@@ -131,6 +131,8 @@ pub(crate) fn execute(request: RunRequest) -> Result<ExecutionResult, RunError> 
     // `main.rs` — keeps the write side and the query side agreeing on the
     // path without changing either reader.
     let repo_name = resolve_repository_key(&request.repo, request.repository_key.as_deref())?;
+    // Before the DAG: an unusable destination must not cost a full analysis.
+    let publication_root = nest_authority_root(&request.authority_root, &repo_name)?;
     let repo_root = request.repo.clone();
     // Cloned before `request.repo` moves into the DAG request below: the
     // anchor-verification gate (issue #151) re-resolves each claim against
@@ -157,7 +159,6 @@ pub(crate) fn execute(request: RunRequest) -> Result<ExecutionResult, RunError> 
     )?;
     let anchors =
         super::completion::bind_anchor_verification(&dag.run_root, &repo_root, &mut dag.manifest)?;
-    let publication_root = nest_authority_root(&request.authority_root, &repo_name)?;
     let publication = crate::run_commit::publish_existing(
         &dag.run_root,
         &publication_root,
@@ -237,9 +238,9 @@ fn nest_authority_root(authority_root: &Path, repo_name: &str) -> Result<PathBuf
     } else {
         authority_root.join(repo_name)
     };
-    crate::artifacts::ensure_directory(&nested).map_err(|error| {
+    crate::artifacts::writable_directory(&nested).map_err(|error| {
         RunError::io(format!(
-            "create repository authority root {}: {error}",
+            "cannot create directories in the repository authority root {}: {error}",
             nested.display()
         ))
     })
@@ -270,6 +271,14 @@ fn publication_failure(
 ) -> RunError {
     let destination = publication_root.join(final_name);
     let failed = match error {
+        // Not every collision is the name itself; without a publication there,
+        // "choose a different name" sends the caller the wrong way (#593).
+        crate::run_commit::CommitError::Collision(detail) if !destination.exists() => {
+            RunError::publication_collision(format!(
+                "run \"{final_name}\" could not be saved: writing under {} failed, and nothing is published at that name ({detail})",
+                publication_root.display()
+            ))
+        }
         crate::run_commit::CommitError::Collision(detail) => RunError::publication_collision(
             format!(
                 "run \"{final_name}\" is already published at {}; choose a different --final-name or remove the existing publication ({detail})",
@@ -356,6 +365,32 @@ mod tests {
             json["anchors"],
             json!({"verified":3,"approximate":1,"dropped":1})
         );
+    }
+
+    #[test]
+    fn a_collision_is_called_already_published_only_when_the_name_is_taken() {
+        let root = crate::test_support::unique_temp_dir("publication-failure");
+        std::fs::create_dir_all(root.join("run-001")).expect("fixture publication");
+        let failure = |name: &str| {
+            let error = crate::run_commit::CommitError::Collision("fixture detail".into());
+            publication_failure(error, &json!({"nodes":{}}), &root, "widget-repo", name)
+        };
+
+        let taken = failure("run-001");
+        assert!(
+            taken.message.contains("is already published at"),
+            "{}",
+            taken.message
+        );
+        let absent = failure("run-002");
+        assert_eq!(absent.exit_code, 73);
+        for expected in ["could not be saved", "fixture detail", "run-002"] {
+            assert!(absent.message.contains(expected), "{}", absent.message);
+        }
+        assert!(absent.message.contains(&root.display().to_string()));
+        assert!(!absent.message.contains("already published"));
+
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

@@ -14,13 +14,29 @@ pub(crate) struct CommittedEvidence {
 }
 
 pub(crate) fn load(artifact_root: &Path, repo: &str) -> Result<CommittedEvidence, EvidenceError> {
-    let catalog =
-        artifact_index::SnapshotCatalog::latest(artifact_root, Some(repo)).map_err(|error| {
-            match error {
-                artifact_index::IndexError::Contract(message) => EvidenceError::Contract(message),
-                artifact_index::IndexError::HostIo(message) => EvidenceError::HostIo(message),
-            }
-        })?;
+    let catalog = artifact_index::SnapshotCatalog::latest(artifact_root, Some(repo));
+    open(artifact_root, repo, catalog)
+}
+
+/// Evidence for advice only: the newest run may have an undecided verdict, as
+/// every normal run of a repository without a structural baseline does (#594).
+pub(crate) fn load_advisory(
+    artifact_root: &Path,
+    repo: &str,
+) -> Result<CommittedEvidence, EvidenceError> {
+    let catalog = artifact_index::SnapshotCatalog::latest_advisory(artifact_root, repo);
+    open(artifact_root, repo, catalog)
+}
+
+fn open(
+    artifact_root: &Path,
+    repo: &str,
+    catalog: Result<artifact_index::SnapshotCatalog, artifact_index::IndexError>,
+) -> Result<CommittedEvidence, EvidenceError> {
+    let catalog = catalog.map_err(|error| match error {
+        artifact_index::IndexError::Contract(message) => EvidenceError::Contract(message),
+        artifact_index::IndexError::HostIo(message) => EvidenceError::HostIo(message),
+    })?;
     let entry = catalog
         .admitted
         .get(repo)

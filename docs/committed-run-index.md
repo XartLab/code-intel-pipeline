@@ -23,6 +23,10 @@ For every candidate run, the Rust engine stably reads the completion marker and 
 
 Only the lexically latest valid completed repository iteration per repository is projected into `entries`. A snapshot-only administrative commit, governance/decision run, zero or duplicate provenance refs, wrong-status refs, mismatched bindings, and a publication copied beneath another repository or run name are rejected. A07 may retain `domain_failed` or `domain_unknown` runs and their verified artifacts for audit, but A08 classifies them as `non_completed` diagnostics and never exposes them as current authority. Staging directories, markerless A07 object trees, forged or tampered commits, process failures, and legacy report directories are likewise excluded and retained as stable diagnostic rows. The index never repairs, deletes, promotes, or synthesizes provenance for a run.
 
+One reader looks past this selection: the MCP tool `get_change_impact`, unless called with
+`requireCurrent`, uses the newest run that is `completed` or `domain_unknown`. Its answer is advice,
+carries `runOutcome`, and says in `limitations` when the gate is undecided. The index is unchanged.
+
 This boundary provides deterministic local integrity and provenance, not cryptographic authorship.
 A local actor able to replace an entire publication coherently can also recompute its JSON digests
 and forge the non-cryptographic provenance contract. Excluding that threat requires signed
