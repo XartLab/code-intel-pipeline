@@ -5,6 +5,8 @@ resolves the checkout, repository key, and configured/default artifact root from
 path. Callers do not select a run, manifest, repository key, or artifact placement. The controller
 then selects the latest admitted run, re-verifies every Artifact Ref against its registered schema,
 digest, and snapshot identity, and only then applies schema, type, or content filters.
+A long-lived `serve --mcp` process verifies each published run once and then reuses it; see
+[Committed run index](committed-run-index.md).
 
 The repository path is always checked against the committed `repository.snapshot` identity. A
 successful strict query reports `current`; a stale checkout or a different repository with the same

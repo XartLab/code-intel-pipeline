@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::evidence_cache::EvidenceCache;
 use super::ProjectError;
 use crate::artifact_index::{IndexError, SnapshotCatalog};
 use crate::artifact_ref::{self, ArtifactError};
@@ -191,6 +192,7 @@ pub(super) fn ensure_run_authority(
 }
 
 pub(super) fn bind_repository(
+    cache: &EvidenceCache,
     artifact_root: &Path,
     repo: &str,
     requested_root: &Path,
@@ -201,14 +203,14 @@ pub(super) fn bind_repository(
             artifact_root.display()
         )));
     }
-    let authority = bind_authority(artifact_root, repo, requested_root);
+    let authority = bind_authority(cache, artifact_root, repo, requested_root);
     if matches!(authority, Ok(RepositoryBinding::Verified { .. })) {
         return authority;
     }
     // A newer undecided run may match this checkout where the last completed
     // one does not. It is enough to serve advice; every query still checks the
     // evidence it uses (#594).
-    if let Ok(evidence) = committed_evidence::load_advisory(artifact_root, repo) {
+    if let Ok(evidence) = cache.advisory(artifact_root, repo) {
         if let Ok(binding) = bind_evidence(&evidence, repo, requested_root) {
             return Ok(binding);
         }
@@ -217,11 +219,12 @@ pub(super) fn bind_repository(
 }
 
 fn bind_authority(
+    cache: &EvidenceCache,
     artifact_root: &Path,
     repo: &str,
     requested_root: &Path,
 ) -> Result<RepositoryBinding, ProjectError> {
-    let evidence = match committed_evidence::load(artifact_root, repo) {
+    let evidence = match cache.authority(artifact_root, repo) {
         Ok(evidence) => evidence,
         Err(EvidenceError::Contract(message))
             if message.contains("no committed authoritative run") =>

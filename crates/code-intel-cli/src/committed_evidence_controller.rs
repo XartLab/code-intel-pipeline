@@ -219,6 +219,14 @@ impl CommittedEvidenceController {
         repo: &str,
     ) -> Result<(CommittedEvidence, CommittedAuthority), EvidenceError> {
         let evidence = committed_evidence::load(artifact_root, repo)?;
+        let authority = Self::authority(&evidence)?;
+        Ok((evidence, authority))
+    }
+
+    /// The receipt for evidence that was already loaded and verified.
+    pub(crate) fn authority(
+        evidence: &CommittedEvidence,
+    ) -> Result<CommittedAuthority, EvidenceError> {
         if evidence.entry["outcome"] != "completed" {
             return Err(EvidenceError::Contract(
                 "committed evidence controller accepts only completed runs".into(),
@@ -250,7 +258,7 @@ impl CommittedEvidenceController {
             snapshot_identity: evidence.snapshot_identity().to_string(),
             provenance_ref,
         };
-        Ok((evidence, CommittedAuthority::Receipt(receipt)))
+        Ok(CommittedAuthority::Receipt(receipt))
     }
 }
 

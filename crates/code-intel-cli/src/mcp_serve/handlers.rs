@@ -8,12 +8,13 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
 use super::{code_context, impact, recovery, ServeContext};
-use crate::committed_evidence::{self, CommittedEvidence};
+use crate::committed_evidence::CommittedEvidence;
 use crate::project_context::{EvidenceQuery, ProjectError, QueryIntent};
 use crate::{capability, capability_inventory, execution_policy, snapshot};
 
@@ -412,15 +413,14 @@ executes a repository writer"
     Ok(())
 }
 
-pub(super) fn load(context: &ServeContext) -> Result<CommittedEvidence, ProjectError> {
-    let evidence = committed_evidence::load(&context.artifact_root, &context.repo)?;
-    verified(context, evidence)
+pub(super) fn load(context: &ServeContext) -> Result<Arc<CommittedEvidence>, ProjectError> {
+    verified(context, context.project.authority_evidence()?)
 }
 
 pub(super) fn verified(
     context: &ServeContext,
-    evidence: CommittedEvidence,
-) -> Result<CommittedEvidence, ProjectError> {
+    evidence: Arc<CommittedEvidence>,
+) -> Result<Arc<CommittedEvidence>, ProjectError> {
     context
         .project
         .verify_evidence(&evidence)?

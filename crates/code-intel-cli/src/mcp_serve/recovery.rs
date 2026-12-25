@@ -1,7 +1,6 @@
 //! The next step an agent is told to take, chosen so that taking it helps.
 
 use super::ServeContext;
-use crate::committed_evidence;
 use crate::project_context::ProjectError;
 
 /// The refusal plus the step that actually clears it. Re-running the pipeline
@@ -67,6 +66,8 @@ pub(super) fn minimal_rerun(context: &ServeContext) -> String {
 /// newest run did, repeating it changes nothing (#594).
 fn stays_undecided(context: &ServeContext) -> bool {
     !context.repo_path.join(".sentrux/baseline.json").exists()
-        && committed_evidence::load_advisory(&context.artifact_root, &context.repo)
+        && context
+            .project
+            .advisory_evidence()
             .is_ok_and(|newest| newest.entry["outcome"] == "domain_unknown")
 }
