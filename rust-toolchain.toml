@@ -3,6 +3,6 @@
 # `stable` makes released binaries unreproducible: the release zip ships a
 # .sha256 sidecar, which proves transport integrity but not that the bytes
 # can be rebuilt from this tree.
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt"]
 profile = "minimal"
