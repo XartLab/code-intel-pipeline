@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2-beta.10] — 2026-12-25
+
+`get_change_impact` answers faster, and works in repositories without a structural baseline.
+
 ### Fixed
 
 - **从桌面应用里跑分析，结果能存下来了**（[#593](https://github.com/XartLab/code-intel-pipeline/issues/593)）：结果目录是指向另一块盘的链接时，改用真实路径保存。写不进去会在分析开始前就报错，不再误报“已经发布过”。
