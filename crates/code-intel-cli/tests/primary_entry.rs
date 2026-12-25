@@ -3,6 +3,8 @@ mod common;
 mod content_identity;
 #[path = "primary_entry/readable_artifacts.rs"]
 mod readable_artifacts;
+#[path = "primary_entry/session_evidence.rs"]
+mod session_evidence;
 #[path = "primary_entry/undecided_run.rs"]
 mod undecided_run;
 #[path = "primary_entry/worktrees.rs"]

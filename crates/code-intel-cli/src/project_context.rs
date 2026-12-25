@@ -11,12 +11,14 @@ use crate::query_index::QueryIndex;
 use crate::{artifacts, authoritative_run, execution_policy};
 
 mod error;
+mod evidence_cache;
 mod identity;
 mod status;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use error::ProjectError;
+use evidence_cache::EvidenceCache;
 pub(crate) use identity::RepositoryBinding;
 use identity::{bind_evidence, bind_repository, ensure_run_authority, resolve_repository_key};
 
@@ -102,6 +104,8 @@ pub(crate) struct ProjectContext {
     /// Views derived from verified committed evidence; reused across queries
     /// for as long as this context lives (the MCP server keeps one).
     index: QueryIndex,
+    /// The verified runs those queries read, kept until another is published.
+    evidence: EvidenceCache,
 }
 
 impl ProjectContext {
@@ -112,6 +116,7 @@ impl ProjectContext {
             repo,
             artifact_root,
             index: QueryIndex::default(),
+            evidence: EvidenceCache::default(),
         }
     }
 
@@ -145,6 +150,7 @@ impl ProjectContext {
             repo,
             artifact_root,
             index: QueryIndex::default(),
+            evidence: EvidenceCache::default(),
         })
     }
 
@@ -161,7 +167,12 @@ impl ProjectContext {
     }
 
     pub(crate) fn binding(&self) -> Result<RepositoryBinding, ProjectError> {
-        bind_repository(&self.artifact_root, &self.repo, &self.repo_path)
+        bind_repository(
+            &self.evidence,
+            &self.artifact_root,
+            &self.repo,
+            &self.repo_path,
+        )
     }
 
     pub(crate) fn verify_evidence(
@@ -222,9 +233,9 @@ impl ProjectContext {
                     query.limit,
                 )
                 .map_err(ProjectError::from)?;
-                let (evidence, authority) =
-                    CommittedEvidenceController::open(&self.artifact_root, &self.repo)
-                        .map_err(ProjectError::from)?;
+                let evidence = self.authority_evidence()?;
+                let authority = CommittedEvidenceController::authority(&evidence)
+                    .map_err(ProjectError::from)?;
                 self.verify_evidence(&evidence)?.require_verified()?;
                 let result = evidence_query::execute(request, &evidence, &self.index)
                     .map_err(ProjectError::from)?;

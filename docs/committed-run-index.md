@@ -53,7 +53,7 @@ projection, byte-for-byte what `rebuild` always produced, and `committed_evidenc
 its run through `SnapshotCatalog::latest`. Staging, forged, incomplete, non-completed and
 non-repository-iteration publications never enter the catalog.
 
-`QueryIndex` (`query_index.rs`) holds views derived from refs that were verified on the same call:
+`QueryIndex` (`query_index.rs`) holds views derived from verified refs:
 
 | View | Content | Used by |
 |---|---|---|
@@ -63,10 +63,18 @@ non-repository-iteration publications never enter the catalog.
 `ViewKey = sha256(view name, view version, snapshot identity, then for each ref in order:
 artifactSchema, type, path, sha256, consumedSnapshotIdentity)`. Checkout freshness is not part of
 the key, so a dirty checkout reports `stale` without invalidating committed views. A hit only skips
-re-deriving the view: `load` still re-runs A07/A08 admission and Artifact Ref verification on every
-call, and a view never becomes authority. The index keeps one view per kind (the last key), so a
+re-deriving the view, and a view never becomes authority. The index keeps one view per kind (the last key), so a
 long-lived `serve --mcp` process reuses views while the committed run is unchanged and memory stays
 bounded. A poisoned cache is dropped and rebuilt.
+
+`ProjectContext` also keeps the evidence itself (`project_context/evidence_cache.rs`, #595). A07/A08
+admission and Artifact Ref verification run when a run is first read; a long-lived `serve --mcp`
+process then answers from those verified bytes. Before every question it lists the repository's run
+directories with the size and time of each `run-complete.json`, and reads and verifies again when
+that listing differs or cannot be made. Objects altered in place under an unchanged marker are
+therefore noticed by the next process, not by a session that already verified them. The checkout is
+still compared on every question. At most two runs are held: the newest completed one, and a newer
+undecided one that only `get_change_impact` may use. Each CLI command reads and verifies afresh.
 
 `ProjectContext::query(QueryIntent)` is the routed entry; CLI `query`, MCP `get_facts` and the raw
 `artifact query` adapter all reach the same `evidence_query::execute`, so their JSON is unchanged.

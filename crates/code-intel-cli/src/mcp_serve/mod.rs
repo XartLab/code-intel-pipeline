@@ -6,10 +6,10 @@
 //! when asked for; preview capabilities retain their separate registered effects.
 //!
 //! The boundary is structural, not a convention: this server owns no
-//! authority. It re-reads what `run commit` published, re-verifies the digests
-//! through `committed_evidence`, and re-uses the same request types the CLI
-//! parsers build — so a query that arrives over stdio traverses exactly the
-//! guards a query typed at a shell does. Preview capabilities are checked against
+//! authority. It reads what `run commit` published, verifies the digests
+//! through `committed_evidence` once per publication, and re-uses the same
+//! request types the CLI parsers build — so a query that arrives over stdio
+//! traverses exactly the guards a query typed at a shell does. Preview capabilities are checked against
 //! their declarations before execution; CodeGraph context requires an explicitly
 //! indexed current snapshot and never indexes implicitly. It writes local
 //! evidence artifacts, not source. Gate verdicts remain in the CLI and CI paths.

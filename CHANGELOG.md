@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **同一个 MCP 会话里，证据只读一次**（[#595](https://github.com/XartLab/code-intel-pipeline/issues/595)）：以前每次提问都要把上次分析存下的几十 MB 证据重新读取并校验。现在会话内复用已校验的内容，有新分析发布就重读；代码有没有变过仍然每次现查。
+
 ## [0.7.2-beta.10] — 2026-12-25
 
 `get_change_impact` answers faster, and works in repositories without a structural baseline.

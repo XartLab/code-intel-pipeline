@@ -1,11 +1,13 @@
 //! `get_change_impact`: advice served from committed evidence, never a gate.
 
+use std::sync::Arc;
+
 use serde_json::{json, Value};
 
 use super::handlers::{expect_keys, load, optional_bool, required_string_array, verified};
 use super::ServeContext;
 use crate::change_impact;
-use crate::committed_evidence::{self, CommittedEvidence};
+use crate::committed_evidence::CommittedEvidence;
 use crate::project_context::ProjectError;
 
 /// The mid-edit question the CLI refuses by design.
@@ -76,9 +78,10 @@ its file and import evidence; it says nothing about the gate."
 
 /// The newest run that may be undecided, or the last completed one when that
 /// run is absent or belongs to another checkout.
-fn load_advisory(context: &ServeContext) -> Result<CommittedEvidence, ProjectError> {
-    committed_evidence::load_advisory(&context.artifact_root, &context.repo)
-        .map_err(ProjectError::from)
+fn load_advisory(context: &ServeContext) -> Result<Arc<CommittedEvidence>, ProjectError> {
+    context
+        .project
+        .advisory_evidence()
         .and_then(|evidence| verified(context, evidence))
         .or_else(|_| load(context))
 }

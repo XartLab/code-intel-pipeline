@@ -195,7 +195,7 @@ pub(crate) fn execute(
     let run_outcome = entry["outcome"].as_str().expect("A08 entry outcome");
     let needle = cli.contains.as_ref().map(|value| value.to_lowercase());
     // Views are re-derived only when the verified refs change; verification
-    // itself already ran in `committed_evidence::load` on this call.
+    // itself already ran when `committed_evidence::load` read them.
     let catalog = index.artifact_catalog(snapshot_identity, &evidence.refs);
     let lexical = needle
         .as_ref()
