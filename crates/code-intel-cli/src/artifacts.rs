@@ -9,6 +9,10 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[path = "artifacts_report.rs"]
 mod report_reader;
+#[path = "artifacts_writable.rs"]
+mod writable;
+
+pub(crate) use writable::writable_directory;
 
 /// The environment variable that names the artifact root when no flag does.
 pub(crate) const ARTIFACT_ROOT_ENV: &str = "CODE_INTEL_ARTIFACT_ROOT";

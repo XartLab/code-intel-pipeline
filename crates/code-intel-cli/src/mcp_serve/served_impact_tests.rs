@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::handlers;
+use super::impact;
 
 /// The raw Sentrux payloads grow with the repository, not with the change.
 #[test]
@@ -12,7 +12,7 @@ fn served_impact_keeps_the_answer_and_drops_the_raw_payloads() {
         "structuredData": {"edges": vec!["x"; 1000]},
     });
     let summary = json!({"status": "degraded", "limitations": ["provider timed out"]});
-    let served = handlers::served_impact(json!({
+    let served = impact::served_impact(json!({
         "schema": "code-intel-change-impact.v1",
         "snapshotIdentity": identity,
         "recordedSnapshotIdentity": identity,

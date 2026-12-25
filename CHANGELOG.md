@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **从桌面应用里跑分析，结果能存下来了**（[#593](https://github.com/XartLab/code-intel-pipeline/issues/593)）：结果目录是指向另一块盘的链接时，改用真实路径保存。写不进去会在分析开始前就报错，不再误报“已经发布过”。
+- **没有结构基线的仓库也能查改动影响**（[#594](https://github.com/XartLab/code-intel-pipeline/issues/594)）：完整分析结论为 `domain_unknown` 时，`get_change_impact` 照常回答并注明门禁未定。其余查询仍会拒答，但提示改为建基线或用 `--mode lite`，不再让人重跑同样的分析。
+
 ## [0.7.2-beta.9] — 2026-12-25
 
 `get_code_context` puts the right file first more often and returns half the tokens.

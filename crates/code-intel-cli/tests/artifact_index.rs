@@ -1,3 +1,5 @@
+#[path = "artifact_index/advisory.rs"]
+mod advisory;
 mod common;
 
 use common::TempDir;
@@ -126,7 +128,12 @@ fn staged_with_outcome(
 ) -> (staged_artifact::StagedArtifactSet, Value) {
     let mut writer = StagedWriter::begin(root, SNAPSHOT).unwrap();
     let nodes = match outcome {
-        "completed" => {
+        "completed" | "domain_unknown" => {
+            let verdict = if outcome == "completed" {
+                "pass"
+            } else {
+                "unknown"
+            };
             let inventory = writer
                 .stage(SNAPSHOT_PAYLOAD, inventory_contract())
                 .unwrap()
@@ -140,7 +147,7 @@ fn staged_with_outcome(
                 .unwrap()
                 .to_artifact_ref_value();
             json!({
-                "repo.snapshot":{"status":"succeeded","verdict":"pass","artifacts":[inventory]},
+                "repo.snapshot":{"status":"succeeded","verdict":verdict,"artifacts":[inventory]},
                 "repository.iteration":{"status":"succeeded","verdict":"pass","artifacts":[provenance]}
             })
         }

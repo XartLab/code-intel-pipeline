@@ -9,6 +9,12 @@ use serde_json::{json, Value};
 use super::{IndexError, INDEX_SCHEMA};
 use crate::run_commit;
 
+/// Outcomes that make a run query authority.
+const AUTHORITY: &[&str] = &["completed"];
+/// In a `domain_unknown` run nothing failed; a verdict is open. The evidence it
+/// did publish is as good for advice as a completed run's.
+const ADVISORY: &[&str] = &["completed", "domain_unknown"];
+
 /// Every fully validated, completed `repository.iteration` publication under
 /// an authority root, per repository, plus the diagnostics for everything
 /// refused (#264). The A08 v1 index is the latest-by-repository projection of
@@ -24,7 +30,7 @@ pub(crate) struct SnapshotCatalog {
 
 impl SnapshotCatalog {
     pub(crate) fn build(artifact_root: &Path) -> Result<Self, IndexError> {
-        Self::scan(artifact_root, None, false)
+        Self::scan(artifact_root, None, false, AUTHORITY)
     }
 
     /// Only what selecting an authority needs: runs are validated newest first
@@ -33,13 +39,20 @@ impl SnapshotCatalog {
     /// every artifact it published, so reading the rest made each query cost
     /// as much as the whole history (#575).
     pub(crate) fn latest(artifact_root: &Path, only: Option<&str>) -> Result<Self, IndexError> {
-        Self::scan(artifact_root, only, true)
+        Self::scan(artifact_root, only, true, AUTHORITY)
+    }
+
+    /// The newest run fit for advice about `repo`, which may have no verdict.
+    /// Never an authority: gates and the A08 index use `latest` and `build`.
+    pub(crate) fn latest_advisory(artifact_root: &Path, repo: &str) -> Result<Self, IndexError> {
+        Self::scan(artifact_root, Some(repo), true, ADVISORY)
     }
 
     fn scan(
         artifact_root: &Path,
         only: Option<&str>,
         latest_only: bool,
+        outcomes: &[&str],
     ) -> Result<Self, IndexError> {
         let mut admitted: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         let mut diagnostics = Vec::new();
@@ -49,7 +62,7 @@ impl SnapshotCatalog {
                 continue;
             }
             for run in child_directories(&repo)?.into_iter().rev() {
-                match inspect_run(&repo_name, &run)? {
+                match inspect_run(&repo_name, &run, outcomes)? {
                     Ok(entry) => {
                         admitted.entry(repo_name.clone()).or_default().push(entry);
                         if latest_only {
@@ -84,7 +97,11 @@ impl SnapshotCatalog {
 }
 
 /// One publication: its catalog entry, or the diagnostic that refuses it.
-fn inspect_run(repo: &str, run: &Path) -> Result<Result<Value, Value>, IndexError> {
+fn inspect_run(
+    repo: &str,
+    run: &Path,
+    outcomes: &[&str],
+) -> Result<Result<Value, Value>, IndexError> {
     let run_name = file_name(run)?;
     let refuse =
         |classification, reason: &str| Ok(Err(diagnostic(repo, &run_name, classification, reason)));
@@ -109,7 +126,7 @@ fn inspect_run(repo: &str, run: &Path) -> Result<Result<Value, Value>, IndexErro
     let outcome = manifest["outcome"]
         .as_str()
         .expect("validated run manifest outcome");
-    if outcome != "completed" {
+    if !outcomes.contains(&outcome) {
         return refuse(
             "non_completed",
             &format!(
