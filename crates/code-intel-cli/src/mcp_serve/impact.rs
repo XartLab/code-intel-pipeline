@@ -35,9 +35,9 @@ pub(super) fn blast_radius(
     )
     .map_err(ProjectError::from)?;
     let result = if require_current {
-        change_impact::execute_committed(request, &load(context)?)
+        change_impact::execute_committed(request, &*load(context)?)
     } else {
-        change_impact::execute_stale_advisory(request, &load_advisory(context)?)
+        change_impact::execute_stale_advisory(request, &*load_advisory(context)?)
     }
     .map_err(ProjectError::from)?;
     Ok(served_impact(result.into_value()))
