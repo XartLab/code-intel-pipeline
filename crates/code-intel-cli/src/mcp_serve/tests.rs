@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use super::{handlers, tools, ServeContext, Startup};
+use super::{handlers, recovery, tools, ServeContext, Startup};
 use crate::project_context::{ProjectContext, ProjectError, RepositoryBinding};
 
 /// A context pointing at a real directory with no committed run.
@@ -432,7 +432,7 @@ fn the_rerun_command_is_shell_runnable() {
         binding: RepositoryBinding::degraded("test fixture"),
     };
     assert_eq!(
-        handlers::rerun_command(&verbatim),
+        recovery::rerun_command(&verbatim),
         r"code-intel C:\repo\project --mode normal"
     );
 
@@ -449,7 +449,7 @@ fn the_rerun_command_is_shell_runnable() {
         binding: RepositoryBinding::degraded("test fixture"),
     };
     assert_eq!(
-        handlers::rerun_command(&spaced),
+        recovery::rerun_command(&spaced),
         "code-intel \"C:\\my repo\\project\" --mode normal"
     );
 }

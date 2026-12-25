@@ -29,6 +29,7 @@ use crate::project_context::{ProjectContext, ProjectError, ProjectSelector, Repo
 mod code_context;
 mod handlers;
 mod impact;
+mod recovery;
 mod tools;
 
 #[cfg(test)]
@@ -431,7 +432,7 @@ fn tools_call(context: &ServeContext, id: Value, params: &Value) -> Value {
     match handlers::call(context, name, &arguments) {
         Ok(payload) => success(id, tool_result(&payload, false)),
         Err(error) => {
-            let message = recovery(context, &error);
+            let message = recovery::explain(context, &error);
             success(id, tool_error(&params["name"], message, &error))
         }
     }
@@ -447,24 +448,6 @@ fn tool_error(tool: &Value, message: String, error: &ProjectError) -> Value {
         }),
         true,
     )
-}
-
-/// The refusal plus the step that actually clears it. Re-running the pipeline
-/// fixes neither a bad argument nor a missing tool.
-fn recovery(context: &ServeContext, error: &ProjectError) -> String {
-    let message = error.message();
-    if message.contains("start ast-grep") {
-        return format!(
-            "{message}; ast-grep is not installed: npm install -g @ast-grep/cli, then retry"
-        );
-    }
-    if error.exit_code() == 64 || message.contains("; run: code-intel provider codegraph ") {
-        return message.to_string();
-    }
-    if let Some(step) = handlers::missing_baseline_step(context, message) {
-        return format!("{message}; {step}");
-    }
-    format!("{message}; rerun: {}", handlers::rerun_command(context))
 }
 
 /// A payload that is itself text reaches the agent as it is, not quoted.

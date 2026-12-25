@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-use super::{code_context, impact, ServeContext};
+use super::{code_context, impact, recovery, ServeContext};
 use crate::committed_evidence::{self, CommittedEvidence};
 use crate::project_context::{EvidenceQuery, ProjectError, QueryIntent};
 use crate::{capability, capability_inventory, execution_policy, snapshot};
@@ -58,7 +58,7 @@ fn gate_verdict(context: &ServeContext, arguments: &Value) -> Result<Value, Proj
         "runOutcome": evidence.entry["outcome"],
         "snapshotIdentity": evidence.snapshot_identity(),
         "freshness": freshness,
-        "minimalRerunCommand": rerun_command(context),
+        "minimalRerunCommand": recovery::minimal_rerun(context),
         // Said out loud on every verdict: reading a verdict here is not the
         // same as the gate having run, and this surface cannot make it run.
         "authority": {"status": "committed", "readOnly": true, "gatesHere": false},
@@ -432,48 +432,6 @@ fn freshness(evidence: &CommittedEvidence, context: &ServeContext) -> Result<Val
     evidence
         .freshness(Some(&context.repo_path))
         .map_err(ProjectError::from)
-}
-
-/// The command is meant to be run, so it is spelled the way a shell accepts.
-///
-/// `repo_path` is canonicalized, which on Windows yields the `\\?\` verbatim
-/// prefix. Handing an agent a command it cannot paste is worse than handing it
-/// none — it will invent one.
-pub(super) fn rerun_command(context: &ServeContext) -> String {
-    format!("code-intel {} --mode normal", shell_path(context))
-}
-
-fn shell_path(context: &ServeContext) -> String {
-    let path = context.repo_path.display().to_string();
-    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
-    if path.contains(' ') {
-        format!("\"{path}\"")
-    } else {
-        path.to_string()
-    }
-}
-
-/// What clears a refused evidence query when the newest run is undecided.
-/// Without a structural baseline every normal run ends that way, so a rerun
-/// changes nothing (#594).
-pub(super) fn missing_baseline_step(context: &ServeContext, message: &str) -> Option<String> {
-    let refused = ["no committed authoritative run", "identity mismatch"]
-        .iter()
-        .any(|reason| message.contains(reason));
-    if !refused || context.repo_path.join(".sentrux/baseline.json").exists() {
-        return None;
-    }
-    let newest = committed_evidence::load_advisory(&context.artifact_root, &context.repo).ok()?;
-    if newest.entry["outcome"] != "domain_unknown" {
-        return None;
-    }
-    let path = shell_path(context);
-    Some(format!(
-        "this repository has no structural baseline, so another --mode normal run ends the same \
-way. Either skip the structural gate: code-intel {path} --mode lite; or, if the user accepts the \
-current structure as the baseline: code-intel sentrux --operation save_baseline --repo {path}, \
-then code-intel {path} --mode normal"
-    ))
 }
 
 fn temp_staging_path(pid: u32, nonce: u128, sequence: u64) -> PathBuf {
