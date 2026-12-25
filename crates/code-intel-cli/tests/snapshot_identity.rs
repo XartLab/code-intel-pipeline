@@ -250,6 +250,20 @@ fn nonexistent_nonroot_scope_fails_closed_while_empty_root_scope_is_legal() {
     let root = ok_json(snapshot(fixture.path(), "explicit_overlay", &["."]));
     assert_eq!(root["snapshot"]["scope"], serde_json::json!(["."]));
     assert_eq!(root["snapshot"]["head"], "unversioned");
+
+    // A Git repository refuses the typo on another path, for either policy.
+    let repo = fixture.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo);
+    for policy in ["explicit_overlay", "head_only"] {
+        let typo = snapshot(&repo, policy, &["typo/missing"]);
+        assert_eq!(typo.status.code(), Some(64), "{policy}");
+        assert!(typo.stdout.is_empty(), "{policy}");
+        assert!(
+            String::from_utf8_lossy(&typo.stderr).contains("does not exist"),
+            "{policy}"
+        );
+    }
 }
 
 #[test]
