@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **从桌面应用里跑分析，结果能存下来了**（[#593](https://github.com/XartLab/code-intel-pipeline/issues/593)）：结果目录是指向另一块盘的链接时，改用真实路径保存。写不进去会在分析开始前就报错，不再误报“已经发布过”。
 - **没有结构基线的仓库也能查改动影响**（[#594](https://github.com/XartLab/code-intel-pipeline/issues/594)）：完整分析结论为 `domain_unknown` 时，`get_change_impact` 照常回答并注明门禁未定。其余查询仍会拒答，但提示改为建基线或用 `--mode lite`，不再让人重跑同样的分析。
+- **查改动影响不再卡在构建导入关系上**（[#595](https://github.com/XartLab/code-intel-pipeline/issues/595)）：`get_change_impact` 在约 3,800 个文件的仓库里每次要 10 秒以上，其中约 6 秒是拿每条导入去比对全部文件，现在改为查索引。核对当前代码是否变过时，也少读一遍整个仓库。
 
 ## [0.7.2-beta.9] — 2026-12-25
 
