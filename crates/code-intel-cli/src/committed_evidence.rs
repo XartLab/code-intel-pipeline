@@ -13,17 +13,24 @@ pub(crate) struct CommittedEvidence {
     pub(crate) run_root: std::path::PathBuf,
 }
 
+/// The evidence of the selected run, and why each newer run was passed over.
+pub(crate) type Selected = (CommittedEvidence, Vec<Value>);
+
 pub(crate) fn load(artifact_root: &Path, repo: &str) -> Result<CommittedEvidence, EvidenceError> {
+    select_authority(artifact_root, repo).map(|(evidence, _)| evidence)
+}
+
+pub(crate) fn select_authority(
+    artifact_root: &Path,
+    repo: &str,
+) -> Result<Selected, EvidenceError> {
     let catalog = artifact_index::SnapshotCatalog::latest(artifact_root, Some(repo));
     open(artifact_root, repo, catalog)
 }
 
 /// Evidence for advice only: the newest run may have an undecided verdict, as
 /// every normal run of a repository without a structural baseline does (#594).
-pub(crate) fn load_advisory(
-    artifact_root: &Path,
-    repo: &str,
-) -> Result<CommittedEvidence, EvidenceError> {
+pub(crate) fn select_advisory(artifact_root: &Path, repo: &str) -> Result<Selected, EvidenceError> {
     let catalog = artifact_index::SnapshotCatalog::latest_advisory(artifact_root, repo);
     open(artifact_root, repo, catalog)
 }
@@ -32,7 +39,7 @@ fn open(
     artifact_root: &Path,
     repo: &str,
     catalog: Result<artifact_index::SnapshotCatalog, artifact_index::IndexError>,
-) -> Result<CommittedEvidence, EvidenceError> {
+) -> Result<Selected, EvidenceError> {
     let catalog = catalog.map_err(|error| match error {
         artifact_index::IndexError::Contract(message) => EvidenceError::Contract(message),
         artifact_index::IndexError::HostIo(message) => EvidenceError::HostIo(message),
@@ -82,12 +89,13 @@ fn open(
         artifact_ref::ArtifactError::Contract(message) => EvidenceError::Contract(message),
         artifact_ref::ArtifactError::Io(message) => EvidenceError::HostIo(message),
     })?;
-    Ok(CommittedEvidence {
+    let evidence = CommittedEvidence {
         entry,
         refs,
         verified,
         run_root,
-    })
+    };
+    Ok((evidence, catalog.diagnostics))
 }
 
 impl CommittedEvidence {

@@ -68,7 +68,21 @@ fn a_session_reads_a_run_once_and_notices_a_newer_one() {
     assert_eq!(run_lite_json(&repo, &artifacts)["outcome"], "completed");
     let second = latest_core_run(&artifacts.join("fixture-repo"));
     assert_ne!(first, second);
-    for (tool, arguments) in questions {
+
+    // The new run cannot be read at first. The older one answers meanwhile,
+    // but must not be kept: nothing in the listing changes once it can.
+    let hidden = tree.path().join("objects-away");
+    std::fs::rename(second.join("objects"), &hidden).unwrap();
+    for (tool, arguments) in questions.clone() {
+        let answer = ask(tool, arguments);
+        assert_eq!(
+            answer["run"].as_str(),
+            first.file_name().unwrap().to_str(),
+            "{tool}: {answer}"
+        );
+    }
+    std::fs::rename(&hidden, second.join("objects")).unwrap();
+    for (tool, arguments) in questions.clone() {
         let answer = ask(tool, arguments);
         assert_eq!(
             answer["run"].as_str(),
@@ -77,6 +91,33 @@ fn a_session_reads_a_run_once_and_notices_a_newer_one() {
         );
         assert_eq!(answer["freshness"]["status"], "current", "{tool}: {answer}");
     }
+
+    // An undecided run on top: advice moves to it, verdicts and facts do not,
+    // and both runs are kept.
+    let undecided = common::cli()
+        .arg("run")
+        .arg(&repo)
+        .args(["--mode", "normal", "--json"])
+        .env("CODE_INTEL_ARTIFACT_ROOT", &artifacts)
+        .output()
+        .unwrap();
+    assert_eq!(undecided.status.code(), Some(20));
+    let third = latest_core_run(&artifacts.join("fixture-repo"));
+    assert_ne!(second, third);
+    let before = questions
+        .clone()
+        .map(|(tool, arguments)| ask(tool, arguments));
+    for (answer, run) in before.iter().zip([&second, &third, &second]) {
+        assert_eq!(
+            answer["run"].as_str(),
+            run.file_name().unwrap().to_str(),
+            "{answer}"
+        );
+    }
+    std::fs::rename(second.join("objects"), tree.path().join("second-away")).unwrap();
+    std::fs::rename(third.join("objects"), tree.path().join("third-away")).unwrap();
+    let again = questions.map(|(tool, arguments)| ask(tool, arguments));
+    assert_eq!(before, again);
 
     drop(input);
     assert!(server.wait().unwrap().success());

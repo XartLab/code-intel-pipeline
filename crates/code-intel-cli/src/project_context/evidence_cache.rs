@@ -12,6 +12,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
+use serde_json::Value;
+
 use super::{ProjectContext, ProjectError};
 use crate::committed_evidence::{self, CommittedEvidence, EvidenceError};
 
@@ -27,11 +29,23 @@ struct Slots {
 }
 
 impl Slots {
-    fn is_newest(&self, evidence: &CommittedEvidence) -> bool {
-        self.published
-            .as_ref()
-            .and_then(|runs| runs.last())
-            .is_some_and(|(name, _)| name.to_str() == evidence.entry["run"].as_str())
+    /// Whether reading again could select another run although the listing is
+    /// the same. A newer run whose marker is there but which failed validation
+    /// may only have been unreadable for a moment, by a scanner's lock say, so
+    /// the older run chosen in its place must not be kept.
+    fn is_settled(&self, passed_over: &[Value]) -> bool {
+        passed_over.iter().all(|run| {
+            match run["classification"].as_str() {
+                Some("staging" | "non_completed") => true,
+                // No marker: publishing one changes the listing.
+                Some("incomplete" | "legacy") => self.published.as_ref().is_some_and(|runs| {
+                    runs.iter().any(|(name, marker)| {
+                        name.to_str() == run["run"].as_str() && marker.is_none()
+                    })
+                }),
+                _ => false,
+            }
+        })
     }
 }
 
@@ -73,16 +87,23 @@ impl EvidenceCache {
         if let Some(evidence) = &slots.authority {
             return Ok(evidence.clone());
         }
-        let evidence = Arc::new(committed_evidence::load(artifact_root, repo)?);
-        // Nothing newer exists, so advice comes from this run too.
-        if slots.is_newest(&evidence) {
-            slots.advisory = Some(evidence.clone());
+        let (evidence, passed_over) = committed_evidence::select_authority(artifact_root, repo)?;
+        let evidence = Arc::new(evidence);
+        if slots.is_settled(&passed_over) {
+            // Unless a newer run was passed over for its outcome, advice comes
+            // from this run too.
+            if passed_over
+                .iter()
+                .all(|run| run["classification"] != "non_completed")
+            {
+                slots.advisory = Some(evidence.clone());
+            }
+            slots.authority = Some(evidence.clone());
         }
-        slots.authority = Some(evidence.clone());
         Ok(evidence)
     }
 
-    /// The newest run fit for advice, as `committed_evidence::load_advisory`
+    /// The newest run fit for advice, as `committed_evidence::select_advisory`
     /// selects it. An undecided run never enters the authority slot.
     pub(super) fn advisory(
         &self,
@@ -93,11 +114,14 @@ impl EvidenceCache {
         if let Some(evidence) = &slots.advisory {
             return Ok(evidence.clone());
         }
-        let evidence = Arc::new(committed_evidence::load_advisory(artifact_root, repo)?);
-        if evidence.entry["outcome"] == "completed" {
-            slots.authority = Some(evidence.clone());
+        let (evidence, passed_over) = committed_evidence::select_advisory(artifact_root, repo)?;
+        let evidence = Arc::new(evidence);
+        if slots.is_settled(&passed_over) {
+            if evidence.entry["outcome"] == "completed" {
+                slots.authority = Some(evidence.clone());
+            }
+            slots.advisory = Some(evidence.clone());
         }
-        slots.advisory = Some(evidence.clone());
         Ok(evidence)
     }
 
