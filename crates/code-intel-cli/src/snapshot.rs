@@ -675,7 +675,12 @@ fn build(repo: &Path, policy: Policy, scopes: &[String]) -> Result<Value, Snapsh
         },
         "repository": { "kind": repository_kind }
     });
-    let _ = input_manifest(repo, policy, scopes)?;
+    // The overlay digest above already read every input, twice. Reading them
+    // again here only adds the refusal of a scope that names nothing (#595).
+    let scope_is_missing = scopes.iter().any(|scope| !repo.join(scope).exists());
+    if policy == Policy::HeadOnly || scope_is_missing {
+        input_manifest(repo, policy, scopes)?;
+    }
     Ok(document)
 }
 

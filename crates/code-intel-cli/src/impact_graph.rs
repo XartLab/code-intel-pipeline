@@ -7,7 +7,7 @@
 //! either restate the traversal or inherit the committed-run prerequisite it
 //! exists to avoid.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use serde_json::Value;
 
@@ -17,6 +17,32 @@ pub(crate) struct ReverseEdge {
     pub(crate) confidence: &'static str,
 }
 
+/// The one file each trailing part of an extensionless path names, or `None`
+/// when several files share it. Built once per graph: looking every import up
+/// by scanning all files took seconds on a repository of a few thousand (#595).
+struct SuffixIndex<'a>(HashMap<&'a str, Option<&'a str>>);
+
+impl<'a> SuffixIndex<'a> {
+    fn new(files: &'a BTreeSet<String>) -> Self {
+        let mut index = HashMap::new();
+        for path in files {
+            let stem = path.rsplit_once('.').map_or(path.as_str(), |pair| pair.0);
+            let parts = stem.match_indices('/').map(|(at, _)| &stem[at + 1..]);
+            for suffix in std::iter::once(stem).chain(parts) {
+                index
+                    .entry(suffix)
+                    .and_modify(|owner| *owner = None)
+                    .or_insert(Some(path.as_str()));
+            }
+        }
+        Self(index)
+    }
+
+    fn only_match(&self, suffix: &str) -> Option<&'a str> {
+        self.0.get(suffix).copied().flatten()
+    }
+}
+
 pub(crate) fn reverse_import_graph(
     imports: &[Value],
     files: &BTreeSet<String>,
@@ -24,6 +50,7 @@ pub(crate) fn reverse_import_graph(
     let mut reverse: BTreeMap<String, Vec<ReverseEdge>> = BTreeMap::new();
     let mut resolved = 0;
     let mut unresolved = 0;
+    let suffixes = SuffixIndex::new(files);
     for import in imports {
         let (Some(importer), Some(target)) = (import["file"].as_str(), import["target"].as_str())
         else {
@@ -32,7 +59,7 @@ pub(crate) fn reverse_import_graph(
                     .to_string(),
             );
         };
-        if let Some((target, confidence)) = resolve_import(importer, target, files) {
+        if let Some((target, confidence)) = resolve_import(importer, target, files, &suffixes) {
             reverse.entry(target).or_default().push(ReverseEdge {
                 importer: importer.to_string(),
                 confidence,
@@ -53,6 +80,7 @@ fn resolve_import(
     importer: &str,
     target: &str,
     files: &BTreeSet<String>,
+    suffixes: &SuffixIndex,
 ) -> Option<(String, &'static str)> {
     let target = target.replace('\\', "/");
     let mut candidates = Vec::new();
@@ -72,18 +100,9 @@ fn resolve_import(
         }
     }
     let token = candidates.last()?.trim_matches('/');
-    let suffixes = files
-        .iter()
-        .filter(|path| {
-            let without_extension = path.rsplit_once('.').map(|pair| pair.0).unwrap_or(path);
-            without_extension == token || without_extension.ends_with(&format!("/{token}"))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    match suffixes.as_slice() {
-        [only] => Some((only.clone(), "medium")),
-        _ => None,
-    }
+    suffixes
+        .only_match(token)
+        .map(|only| (only.to_string(), "medium"))
 }
 
 fn join_relative(parent: &str, target: &str) -> Option<String> {
@@ -450,6 +469,75 @@ pub(crate) fn test_file(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_suffix_index_agrees_with_comparing_every_file() {
+        let files = [
+            ".gitignore",
+            "README",
+            "app/core/store.py",
+            "app/store.py",
+            "docs/.keep",
+            "lib/v1.2/client",
+            "src/core/store.rs",
+            "src/restore.rs",
+            "web/api.client.ts",
+        ]
+        .map(str::to_string)
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+        let index = SuffixIndex::new(&files);
+        let answers = [
+            ("", None),
+            ("README", Some("README")),
+            ("api.client", Some("web/api.client.ts")),
+            ("app/core/store", Some("app/core/store.py")),
+            ("client", None),
+            ("core/store", None),
+            ("lib/v1", Some("lib/v1.2/client")),
+            ("missing", None),
+            ("restore", Some("src/restore.rs")),
+            ("store", None),
+        ];
+        for (token, expected) in answers {
+            let compared = files
+                .iter()
+                .filter(|path| {
+                    let stem = path.rsplit_once('.').map(|pair| pair.0).unwrap_or(path);
+                    stem == token || stem.ends_with(&format!("/{token}"))
+                })
+                .collect::<Vec<_>>();
+            let compared = match compared.as_slice() {
+                [only] => Some(only.as_str()),
+                _ => None,
+            };
+            assert_eq!(index.only_match(token), compared, "{token}");
+            assert_eq!(compared, expected, "{token}");
+        }
+    }
+
+    /// Issue #595: most imports name an external package, and each of those
+    /// used to be compared with every file. The bound is far above what this
+    /// takes and far below what the comparison took.
+    #[test]
+    fn unresolved_imports_do_not_scan_every_file() {
+        let files = (0..4_000)
+            .map(|index| format!("services/area{}/module_{index}.py", index % 40))
+            .collect::<BTreeSet<_>>();
+        let imports = (0..40_000)
+            .map(|index| {
+                serde_json::json!({
+                    "file": "services/area0/module_0.py",
+                    "target": format!("vendor.package_{index}"),
+                })
+            })
+            .collect::<Vec<_>>();
+        let started = std::time::Instant::now();
+        let (reverse, resolved, unresolved) = reverse_import_graph(&imports, &files).unwrap();
+        assert!(reverse.is_empty());
+        assert_eq!((resolved, unresolved), (0, 40_000));
+        assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    }
 
     fn temp_repo(name: &str) -> std::path::PathBuf {
         let repo =
