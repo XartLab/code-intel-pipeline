@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::{commit_fixture, mcp_session};
+use super::{commit_fixture, mcp_session, run_lite_json};
 use crate::common;
 
 fn payload(response: &Value) -> Value {
@@ -12,7 +12,17 @@ fn payload(response: &Value) -> Value {
 /// refusals that remain must not ask for the same run again.
 #[test]
 fn a_run_without_a_baseline_answers_impact_and_names_the_way_out() {
-    let tree = common::TempDir::new("undecided-run");
+    assert_undecided_run_is_useful("undecided-run", false);
+}
+
+/// The last completed run is of an earlier commit, so it matches nothing here.
+#[test]
+fn an_undecided_run_answers_when_the_completed_one_is_of_an_older_commit() {
+    assert_undecided_run_is_useful("undecided-after-completed", true);
+}
+
+fn assert_undecided_run_is_useful(label: &str, completed_first: bool) {
+    let tree = common::TempDir::new(label);
     let root = tree.path();
     let repo = root.join("fixture-repo");
     let artifacts = root.join("artifacts");
@@ -20,6 +30,11 @@ fn a_run_without_a_baseline_answers_impact_and_names_the_way_out() {
     std::fs::create_dir_all(&artifacts).unwrap();
     std::fs::write(repo.join("src/lib.rs"), "pub fn fixture() {}\n").unwrap();
     commit_fixture(&repo, "fixture");
+    if completed_first {
+        assert_eq!(run_lite_json(&repo, &artifacts)["outcome"], "completed");
+        std::fs::write(repo.join("src/added.rs"), "pub fn added() {}\n").unwrap();
+        commit_fixture(&repo, "a later commit");
+    }
 
     let output = common::cli()
         .arg("run")
@@ -29,11 +44,6 @@ fn a_run_without_a_baseline_answers_impact_and_names_the_way_out() {
         .output()
         .unwrap();
     let run: Value = serde_json::from_slice(&output.stdout).unwrap();
-    // Hosts without the full toolchain fail the doctor step instead.
-    if run["outcome"] == "domain_failed" && run["failureNode"] == "doctor" {
-        eprintln!("host toolchain is incomplete, so the run is not undecided: {run}");
-        return;
-    }
     assert_eq!(run["outcome"], "domain_unknown", "{run}");
     assert_eq!(output.status.code(), Some(20));
 

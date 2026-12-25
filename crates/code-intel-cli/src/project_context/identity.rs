@@ -201,6 +201,26 @@ pub(super) fn bind_repository(
             artifact_root.display()
         )));
     }
+    let authority = bind_authority(artifact_root, repo, requested_root);
+    if matches!(authority, Ok(RepositoryBinding::Verified { .. })) {
+        return authority;
+    }
+    // A newer undecided run may match this checkout where the last completed
+    // one does not. It is enough to serve advice; every query still checks the
+    // evidence it uses (#594).
+    if let Ok(evidence) = committed_evidence::load_advisory(artifact_root, repo) {
+        if let Ok(binding) = bind_evidence(&evidence, repo, requested_root) {
+            return Ok(binding);
+        }
+    }
+    authority
+}
+
+fn bind_authority(
+    artifact_root: &Path,
+    repo: &str,
+    requested_root: &Path,
+) -> Result<RepositoryBinding, ProjectError> {
     let evidence = match committed_evidence::load(artifact_root, repo) {
         Ok(evidence) => evidence,
         Err(EvidenceError::Contract(message))

@@ -453,11 +453,18 @@ fn shell_path(context: &ServeContext) -> String {
     }
 }
 
-/// What clears a refusal caused by undecided runs. Without a structural
-/// baseline every normal run ends undecided, so a rerun changes nothing (#594).
+/// What clears a refused evidence query when the newest run is undecided.
+/// Without a structural baseline every normal run ends that way, so a rerun
+/// changes nothing (#594).
 pub(super) fn missing_baseline_step(context: &ServeContext, message: &str) -> Option<String> {
-    let undecided = message.contains("run outcome is domain_unknown");
-    if !undecided || context.repo_path.join(".sentrux/baseline.json").exists() {
+    let refused = ["no committed authoritative run", "identity mismatch"]
+        .iter()
+        .any(|reason| message.contains(reason));
+    if !refused || context.repo_path.join(".sentrux/baseline.json").exists() {
+        return None;
+    }
+    let newest = committed_evidence::load_advisory(&context.artifact_root, &context.repo).ok()?;
+    if newest.entry["outcome"] != "domain_unknown" {
         return None;
     }
     let path = shell_path(context);

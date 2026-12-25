@@ -67,14 +67,18 @@ pub(super) fn served_impact(mut result: Value) -> Value {
         if let Some(limitations) = result["limitations"].as_array_mut() {
             limitations.push(json!(
                 "The quality gate of this run is undecided (domain_unknown). The impact comes from \
-its file and import evidence, which is complete; it says nothing about the gate."
+its file and import evidence; it says nothing about the gate."
             ));
         }
     }
     result
 }
 
+/// The newest run that may be undecided, or the last completed one when that
+/// run is absent or belongs to another checkout.
 fn load_advisory(context: &ServeContext) -> Result<CommittedEvidence, ProjectError> {
-    let evidence = committed_evidence::load_advisory(&context.artifact_root, &context.repo)?;
-    verified(context, evidence)
+    committed_evidence::load_advisory(&context.artifact_root, &context.repo)
+        .map_err(ProjectError::from)
+        .and_then(|evidence| verified(context, evidence))
+        .or_else(|_| load(context))
 }

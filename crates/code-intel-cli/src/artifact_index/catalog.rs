@@ -11,8 +11,8 @@ use crate::run_commit;
 
 /// Outcomes that make a run query authority.
 const AUTHORITY: &[&str] = &["completed"];
-/// A `domain_unknown` run finished every step with nothing failing; only a
-/// verdict is open. Its evidence is as good for advice as a completed run's.
+/// In a `domain_unknown` run nothing failed; a verdict is open. The evidence it
+/// did publish is as good for advice as a completed run's.
 const ADVISORY: &[&str] = &["completed", "domain_unknown"];
 
 /// Every fully validated, completed `repository.iteration` publication under
